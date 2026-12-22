@@ -1,4 +1,4 @@
-<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquadrami</title><meta name="robots" content="noindex"><meta name="theme-color" content="#000000"><link rel="preload" href="atlas.webp" as="image" fetchpriority="high"><link rel="preload" href="vista.webp" as="image"><link rel="preload" href="target.webp" as="image"><link rel="icon" href="../ar/img/lemon.webp"><style>@font-face{font-family:Lilita;src:url(../ar/lilita.woff2)}html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}#c{position:fixed;inset:0;width:100%;height:100%;display:block}</style></head><body><canvas id="c" role="img" aria-label="Etichetta animata"></canvas><script type="text/plain" id="trk">// Riconoscimento e inseguimento di un'immagine piana. Nessuna libreria. Gira in un worker.
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquadrami</title><meta name="robots" content="noindex"><meta name="theme-color" content="#000000"><link rel="preload" href="atlas.webp" as="image" fetchpriority="high"><link rel="preload" href="vista.webp" as="image"><link rel="preload" href="solidi.bin" as="fetch" crossorigin><link rel="preload" href="target.webp" as="image"><link rel="icon" href="../ar/img/lemon.webp"><style>@font-face{font-family:Lilita;src:url(../ar/lilita.woff2)}html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}#c{position:fixed;inset:0;width:100%;height:100%;display:block}</style></head><body><canvas id="c" role="img" aria-label="Etichetta animata"></canvas><script type="text/plain" id="trk">// Riconoscimento e inseguimento di un'immagine piana. Nessuna libreria. Gira in un worker.
 function makeTracker(ref, RW, RH, mask) {
   // ---------- utilità ----------
   const rnd = (() => { let s = 12345; return () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
@@ -177,8 +177,19 @@ void main(){vec4 a=texture2D(s,v,.5);float al=a.a;vec3 col=clamp(L*(a.rgb/max(al
  float inn=step(.042,u.x)*step(u.x,.958)*step(.042,u.y)*step(u.y,1.372);al*=mix(inn,1.,e.y);
  if(vid>.5&&e.x>0.){vec3 h=H*vec3(u,1.);vec2 w=h.xy/h.z*Z+.5;vec2 b=step(vec2(.002),w)*step(w,vec2(.998));float f=texture2D(m,v).r*e.x*b.x*b.y;f=smoothstep(.25,.75,f);col=mix(col,texture2D(r,w).rgb,f);}
  gl_FragColor=vec4(col*c.rgb,1.)*al*c.a;}`, ['p', 't', 'k', 'q', 'g']);
+// Solidi 3D: stessa pelle (video dal vivo + disegno), ma con volume, luce e profondità
+const P3 = prog(`attribute vec3 p;attribute vec3 n;uniform mat4 M,T;uniform vec4 B,A;uniform vec2 S,D;uniform vec3 F;uniform float C;varying vec2 v,u;varying vec3 N,Q;void main(){vec2 o=p.xy/8000.+S-n.xy*dot(n.xy,n.xy)*F.x*C;u=o;v=(o-B.xy)/B.zw*A.zw+A.xy;vec4 q=T*vec4(p.xy/8000.,p.z/64000.*F.x*F.y,1.);Q=q.xyz;N=mat3(T)*vec3(n.xy*F.x,n.z*F.y);gl_Position=M*q;gl_Position.z=D.x*gl_Position.w+D.y;}`,
+`precision highp float;varying vec2 v,u;varying vec3 N,Q;uniform sampler2D s,m,r;uniform mat3 H,L;uniform vec3 O,F,E;uniform vec2 Z;uniform vec4 G;uniform float vid;
+void main(){vec4 a=texture2D(s,v,.3);float al=a.a;if(al<.04)discard;vec3 col=clamp(L*(a.rgb/max(al,.004))+O,0.,1.);
+ float inn=step(.042,Q.x)*step(Q.x,.958)*step(.042,Q.y)*step(Q.y,1.372);al*=mix(inn,1.,G.y);
+ if(vid>.5&&G.x>0.){vec3 h=H*vec3(u,1.);vec2 w=h.xy/h.z*Z+.5;vec2 b=step(vec2(.002),w)*step(w,vec2(.998));float f=texture2D(m,v).r*G.x*b.x*b.y;f=smoothstep(.25,.75,f);col=mix(col,texture2D(r,w).rgb,f);}
+ col=mix(col,a.rgb/max(al/max(mix(inn,1.,G.y),.001),.004),G.w*F.x);
+ vec3 n=normalize(N),V=normalize(E-Q),l=normalize(vec3(-.45,-.62,.64));if(dot(n,V)<0.)n=-n;float d=dot(n,l);
+ float k=.5+.7*max(d,0.)+.12*min(d,0.);k/=.5+.7*l.z;k=mix(k,1.05,G.z);float sp=pow(max(dot(n,normalize(l+V)),0.),38.)*F.z,ri=pow(1.-max(dot(n,V),0.),3.);
+ col=mix(col,col*mix(vec3(k*.92,k*.94,k*1.04),vec3(k),smoothstep(.6,1.1,k))*(1.-ri*.35)+sp,F.x);gl_FragColor=vec4(col,1.)*al;}`, ['p', 'n']);
 const PV = prog('attribute vec2 p;uniform vec2 z;varying vec2 v;void main(){v=vec2(.5)+p*z*vec2(.5,-.5);gl_Position=vec4(p,0.,1.);}', 'precision mediump float;varying vec2 v;uniform sampler2D s;void main(){gl_FragColor=vec4(texture2D(s,v).rgb,1.);}', ['p']);
 const U = {}; for (const n of ['M', 's', 'm', 'r', 'H', 'L', 'O', 'Z', 'vid']) U[n] = gl.getUniformLocation(PS, n);
+const X3 = {}; for (const n of ['M', 'T', 'B', 'A', 'S', 'D', 'F', 'E', 'G', 'C', 's', 'm', 'r', 'H', 'L', 'O', 'Z', 'vid']) X3[n] = gl.getUniformLocation(P3, n);
 const uZ = gl.getUniformLocation(PV, 'z');
 const MAXQ = 160, V = new Float32Array(MAXQ * 52), vb = gl.createBuffer(), ib = gl.createBuffer(), fb = gl.createBuffer();
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); { const I = new Uint16Array(MAXQ * 6); for (let i = 0; i < MAXQ; i++) I.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW); }
@@ -203,55 +214,83 @@ const raised = (k, z, out, o = {}) => { if (z > .004) layer(k, .001, { ...o, dx:
 const sprite = (k, x, y, z, size, rot = 0, col) => { const h = size / 2; quad([x - h, y - h, size, size], UV[k], z, x, y, 0, 0, rot, 1, 1, null, ...(col || [1, 1, 1])); };
 const aff = (px, py, dx, dy, rot, sx, sy) => { const c = Math.cos(rot), s = sin(rot); return (x, y) => { const a = (x - px) * sx, b = (y - py) * sy; return [px + dx + a * c - b * s, py + dy + a * s + b * c]; }; };
 
+/* ---------- solidi ---------- */
+const MESH = {"nv":12489,"m":{"body":[0,881,0,4845],"armL":[881,180,4845,921],"armR":[1061,172,5766,876],"lemon":[1233,457,6642,2532],"puff":[1690,539,9174,3033],"cactusL":[2229,984,12207,5328],"cactusR":[3213,981,17535,5325],"etna":[4194,1506,22860,8742],"van":[5700,896,31602,5076],"crate":[6596,479,36678,2508],"wheel":[7075,437,39186,2403],"sign":[7512,639,41589,3519],"town":[8151,1175,45108,6237],"sun":[9326,1990,51345,9813],"eopen":[11316,532,61158,2751],"eclosed":[11848,182,63909,954],"m0":[12030,99,64863,513],"m1":[12129,188,65376,1038],"m2":[12317,92,66414,468],"patch":[12409,80,66882,378]}}; let mv, mi, relief = 0;
+const mul = (a, b) => { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let v = 0; for (let k = 0; k < 4; k++) v += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = v; } return o; };
+// posa di un solido: perno (px,py) nel disegno, spostamento, altezza z sopra la carta, rotazioni, scala
+function posa({ px = 500, py = 707, dx = 0, dy = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1, pz = 0 } = {}, par) {
+  const a = Math.cos(rx), b = sin(rx), c = Math.cos(ry), d = sin(ry), e = Math.cos(rz), f = sin(rz), x = px / 1000, y = py / 1000;
+  const R = [c * e, a * f + b * d * e, b * f - a * d * e, -c * f, a * e - b * d * f, b * e + a * d * f, d, -b * c, a * c], m = new Float32Array([R[0] * sx, R[1] * sx, R[2] * sx, 0, R[3] * sy, R[4] * sy, R[5] * sy, 0, R[6] * sz, R[7] * sz, R[8] * sz, 0, 0, 0, 0, 1]);
+  for (let i = 0; i < 3; i++) m[12 + i] = -(m[i] * x + m[4 + i] * y + m[8 + i] * pz); m[12] += x + dx / 1000; m[13] += y + dy / 1000; m[14] += z + pz; return par ? mul(par, m) : m;
+}
+const punto = (T, x, y, z = 0) => { x /= 1000; y /= 1000; return [(T[0] * x + T[4] * y + T[8] * z + T[12]) * 1000, (T[1] * x + T[5] * y + T[9] * z + T[13]) * 1000, T[2] * x + T[6] * y + T[10] * z + T[14]]; };
+let in3 = false;
+function flat2d() { if (!in3) return; in3 = false; gl.disable(gl.DEPTH_TEST); gl.useProgram(PS); bind2(); }
+function gruppo() { flush(tex); if (!in3) { in3 = true; gl.useProgram(P3); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindBuffer(gl.ARRAY_BUFFER, mv); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mi); for (let i = 2; i < 5; i++) gl.disableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 12, 0); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 12, 8); } gl.clear(gl.DEPTH_BUFFER_BIT); }
+function solido(k, T, o = {}) { // back: anche il retro, per i solidi che si girano
+  const [vo, nv, io, ni] = MESH.m[k], a = o.pelle || k, b = A[a], q = UV[a]; gl.uniformMatrix4fv(X3.T, false, T); gl.uniform4f(X3.B, b[0] / 1000, b[1] / 1000, b[2] / 1000, b[3] / 1000); gl.uniform4f(X3.A, q[0], q[1], q[2] - q[0], q[3] - q[1]); gl.uniform2f(X3.S, (o.ox || 0) / 1000, (o.oy || 0) / 1000);
+  gl.vertexAttribPointer(0, 3, gl.SHORT, false, 12, vo * 12); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 12, vo * 12 + 8); const r = relief * (o.rel ?? 1), am = o.luce ?? 0, vi = o.vivo ?? .6; gl.uniform1f(X3.C, (o.bordo ?? 11) / 1000);
+  if (o.back) { gl.uniform3f(X3.F, r, -1, o.gloss ?? .35); gl.uniform4f(X3.G, 0, o.out ?? 0, am, vi); gl.drawElements(gl.TRIANGLES, ni, gl.UNSIGNED_SHORT, io * 2); }
+  gl.uniform3f(X3.F, r, 1, o.gloss ?? .35); gl.uniform4f(X3.G, o.vis ?? 1, o.out ?? 0, am, vi); gl.drawElements(gl.TRIANGLES, ni, gl.UNSIGNED_SHORT, io * 2);
+}
+const ombra = (x, y, w, h, a) => quad([x - w / 2, y - h / 2, w, h], UV.soft, .002, x, y, 0, 0, 0, 1, 1, null, 0, 0, 0, a);
+
 /* ---------- audio ---------- */
 let ac, voice = false;
 const pop = (f, to, d = .18, t = 'triangle', v = .18) => { if (!voice || !ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = t; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + d); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d); };
 const speak = (s) => { if (!voice || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'it-IT'; u.pitch = 1.5; u.rate = 1.05; const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v; speechSynthesis.speak(u); } catch {} };
 
 /* ---------- scena ---------- */
-const S = { t: 0, line: -1, until: 1.9, say: 0, lock: 0, talking: false, jump: -9, bub: 0 }, bc = document.createElement('canvas'); bc.width = 1024; bc.height = 440; let bt;
+const S = { t: 0, line: -1, until: 2.1, say: 0, lock: 0, talking: false, jump: -9, bub: 0 }, bc = document.createElement('canvas'); bc.width = 1024; bc.height = 440; let bt;
 function say(s) {
   const c = bc.getContext('2d'); c.clearRect(0, 0, 1024, 440); c.lineWidth = 12; c.lineJoin = 'round'; c.strokeStyle = '#1a1230'; c.fillStyle = '#fff'; c.beginPath(); c.roundRect ? c.roundRect(12, 12, 1000, 320, 60) : c.rect(12, 12, 1000, 320); c.fill(); c.stroke(); c.beginPath(); c.moveTo(150, 326); c.lineTo(120, 424); c.lineTo(260, 326); c.fill(); c.stroke(); c.fillRect(156, 312, 98, 20);
   c.fillStyle = '#1a1230'; c.font = '84px Lilita, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const R = ['']; for (const w of s.split(' ')) { const t = (R[R.length - 1] + ' ' + w).trim(); if (c.measureText(t).width > 900) R.push(w); else R[R.length - 1] = t; } R.forEach((r, i) => c.fillText(r, 512, 176 + (i - (R.length - 1) / 2) * 92));
   gl.deleteTexture(bt); bt = texture(bc, true); speak(s); S.say = S.t; S.talking = true; S.until = S.t + 1 + s.length * .07; pop(420, 760, .12);
 }
 const COL = [[1, .81, .2], [.9, .22, .23], [.9, .22, .23]];
-const W0 = .55; // il limone apre gli occhi
+const W0 = .5; // il limone apre gli occhi
 function scene(dt) {
-  const w0 = S.t; S.t += dt; const t = S.t, on = (a, d) => ease(clamp((t - a) / d)), after = (a) => Math.max(0, t - a), lift = ease(clamp(S.lock / .5));
-  if (w0 < W0 && t >= W0) pop(300, 900, .25);
-  const eng = on(2.2, .6), van = aff(500, 1140, sin(after(2.2) * .8) * 16, -Math.abs(sin(after(2.2) * 9)) * 5 * eng, sin(after(2.2) * 9) * .003 * eng, 1, 1), pz = (a, h) => h * back(clamp((t - a) / .7)) * lift * (t > a ? 1 : 0);
-  // carta, sole, vulcano
-  layer('sky', 0, { out: 1 }); const zs = pz(1.5, .015); layer('sun', zs, { px: 500, py: 330, rot: after(1.4) * .12 * on(1.4, .8), out: 0 });
-  const ze = pz(1.7, .04); raised('etna', ze, 0, { dx: t > .9 && t < 1.7 ? sin(t * 60) * 2.5 : 0 });
-  if (t > 1.3) for (let i = 0; i < 34; i++) { const n = (t - 1.3 + i * .137), q = n % 1.5; if (t - 1.3 < q) continue; const vx = sin(i * 12.9) * 220, vy = 420 + 200 * Math.abs(sin(i * 7.7)); sprite('dot', 500 + vx * q, 384 - vy * q + 420 * q * q, ze + q * .06, (12 + 6 * (i % 3)) * (1 - q / 1.5), 0, COL[i % 3]); }
-  // il fumo stampato si stacca e diventa fumo vero
-  const f = on(.7, 1.6); if (f < 1) layer('smoke', ze, { px: 505, py: 360, dy: -f * 90, dx: f * 40, sx: 1 + f * .35, sy: 1 + f * .35, a: 1 - f, vis: 1 });
-  for (let i = 0; i < 12; i++) { const n = t - .8 + 0 * i, q = (n * .22 + i / 12) % 1; if (n * .22 < q) continue; sprite('puff', 500 + sin(i * 5) * 30 + q * 120, 360 - q * 360, ze + q * .05, 130 * (.4 + q * 1.1) * clamp((1 - q) * 4)); }
-  raised('town', pz(2, .06), 0); const zc = pz(1.9, .12), oc = on(1.9, .5); raised('cactusL', zc, oc, { px: 108, py: 1080, rot: sin(after(1.9) * 1.7) * .035 });
-  const zv = pz(2.2, .12); raised('van', zv, 0, { par: van });
-  [[292, 'wheel'], [842, 'wheel2']].forEach(([x, k]) => layer(k, zv, { par: van, px: x, py: 1140, rot: sin(after(2.2) * .8) * .6 })); layer('crate', zv, { par: van });
-  if (t > 2.4) for (let i = 0; i < 4; i++) { const q = (t * .7 + i / 4) % 1; sprite('puff', 925 + q * 120, 1110 - q * 50, zv, 50 * (.4 + q) * clamp((1 - q) * 3) * eng); }
-  raised('cactusR', pz(2.05, .16), on(2.05, .5), { px: 930, py: 1370, rot: sin(after(2.05) * 1.5) * .035 }); raised('sign', pz(1.8, .1), 0);
-  for (let i = 0; i < 7; i++) { const q = t - 2.9 - i * .62, x = sin(i * 2.4); if (q < 0) continue; const s = 2.3 + (i % 3) * .3, p = (q % (s + 2.6)) / s; if (p < 1) { const X = 650 + x * 420 * p, Y = 700 - 1700 * p + 2100 * p * p, Z = .12 + .4 * p; const h = 60 + 50 * p; quad([X + Z * 90 - h, Y + Z * 220 - h, 2 * h, 2 * h], UV.soft, .002, X, Y, 0, 0, 0, 1, 1, null, 0, 0, 0, .3); sprite('lemon', X, Y, Z, 100, -p * 7 * x); } }
-  // protagonista: prima apre gli occhi, poi esce dal foglio
-  const up = t > W0, wake = clamp((t - 1) / .6), out = t > 1 ? back(wake) : 0, j = t - S.jump, hop = Math.max(j < .6 ? sin(j / .6 * PI) : 0, t > 1 && t < 1.6 ? sin((t - 1) / .6 * PI) * .7 : 0), talk = S.talking && t < S.until - .6;
-  const twitch = t > .3 && t < W0 + .35 ? sin(t * 45) * .02 : 0, big = 1 + .3 * out * lift, sq = 1 + (talk ? sin(t * 16) * .018 : sin(after(1.6) * 2.4) * .012) + twitch, live = on(1, .6);
-  const H = aff(200, 1356, 0, -hop * 110, -sin(after(1.6) * 2.2) * .04 - twitch, big * (2 - sq), big * sq), z = .3 * out * lift;
-  const sh = 1 + out * .25 - hop * .35; layer('hsh', 0, { px: 200, py: 1356, sx: sh, sy: sh, dx: z * 60, a: 1 - hop * .4 }); if (z > .01) quad([90 + z * 120, 1120 + z * 120, 230, 270], UV.soft, .002, 200, 1300, 0, 0, 0, 1.1, 1.1, null, 0, 0, 0, .38);
+  const w0 = S.t; S.t += dt; const t = S.t, on = (a, d) => ease(clamp((t - a) / d)), after = (a) => Math.max(0, t - a), lift = ease(clamp(S.lock / .5)), su = (a, d = .7) => t > a ? back((t - a) / d) * lift : 0;
+  if (w0 < W0 && t >= W0) pop(300, 900, .25); if (w0 < 1.1 && t >= 1.1) pop(180, 620, .5, 'sine', .25);
+  // la carta
+  relief = 1; layer('sky', 0, { out: 1 });
+  // sole: un disco spesso che si stacca e gira
+  const s0 = su(2, .9); if (s0 > .01) ombra(500 + 25 * s0, 330 + 35 * s0, 620, 620, .28 * s0); gruppo();
+  solido('sun', posa({ px: 500, py: 330, z: .05 * s0, rz: after(2) * .16 * on(2, .8), rx: sin(after(2) * .9) * .1 * s0, ry: sin(after(2) * .7) * .14 * s0 }), { rel: s0, back: s0 > .1, bordo: 6 });
+  // vulcano: la montagna cresce verso chi guarda
+  const e0 = su(1.7, 1), qk = t > 1.1 && t < 2 ? sin(t * 60) * 3 * on(1.1, .3) : 0; gruppo(); solido('etna', posa({ dx: qk, sz: 1 + e0 * .25 }), { rel: e0, gloss: .08, bordo: 6 }); flat2d();
+  const cr = .1 * e0; if (t > 1.8) for (let i = 0; i < 34; i++) { const n = t - 1.8 + i * .137, q = n % 1.5; if (t - 1.8 < q) continue; const vx = sin(i * 12.9) * 240, vy = 380 + 220 * Math.abs(sin(i * 7.7)), vz = .1 + .34 * Math.abs(sin(i * 3.3)); sprite('dot', 500 + vx * q, 384 - vy * q + 420 * q * q, cr + vz * q - .1 * q * q, (14 + 8 * (i % 3)) * (1 - q / 1.5), 0, COL[i % 3]); }
+  const f = on(1, 1.5); if (f < 1) layer('smoke', cr, { px: 505, py: 360, dy: -f * 90, dx: f * 40, sx: 1 + f * .35, sy: 1 + f * .35, a: 1 - f });
+  if (t > 1.1) { gruppo(); for (let i = 0; i < 12; i++) { const n = t - 1.1, q = (n * .2 + i / 12) % 1; if (n * .2 < q) continue; const g = (.35 + q * 1.15) * clamp((1 - q) * 4); solido('puff', posa({ px: 64, py: 64, dx: 436 + sin(i * 5) * 34 + q * 120, dy: 296 - q * 380, z: cr + q * .2, sx: g, sy: g, sz: g }), { vis: 0, out: 1, gloss: .04, luce: .5, bordo: 8 }); } }
+  // paese: case che si alzano come un libro pop-up
+  const p0 = su(2.3); gruppo(); solido('town', posa({}), { rel: p0, gloss: .08, bordo: 5, vivo: .4 }); flat2d();
+  const c0 = su(2.4), c1 = su(2.5); if (c0 > .01) ombra(128, 1000, 230, 330, .3 * c0); gruppo(); solido('cactusL', posa({ px: 108, py: 1080, z: .05 * c0, rz: sin(after(2.4) * 1.7) * .04, ry: sin(after(2.4) * 1.1) * .3 * c0 }), { rel: c0, out: on(2.4, .5), back: c0 > .1, gloss: .2 }); flat2d();
+  // furgoncino: esce dal foglio e fa vedere i fianchi
+  const v0 = su(2.7, .9), en = on(2.8, .6), vt_ = after(2.7), V3 = posa({ px: 540, py: 1130, dx: sin(vt_ * .8) * 18, dy: -Math.abs(sin(vt_ * 9)) * 4 * en, z: .1 * v0, ry: sin(vt_ * .75) * .42 * v0, rx: -.1 * v0, rz: sin(vt_ * 9) * .004 * en }), vo = { back: v0 > .1, rel: v0, out: on(2.7, .5), vivo: 0, luce: .15 };
+  { const b = A.van, u = UV.van, y = 1134, k = u[1] + (y - b[1]) / b[3] * (u[3] - u[1]); quad([b[0], y, b[2], b[1] + b[3] - y], [u[0], k, u[2], u[3]], 0, 500, y, 0, 0, 0, 1, 1, null, 1, 1, 1, 1, 1); }
+  if (v0 > .01) ombra(570, 1010, 860, 520, .36 * v0); gruppo(); solido('van', V3, vo); solido('crate', V3, { ...vo, gloss: .15, vivo: .6 }); [[292, 'wheel', 0], [842, 'wheel2', 550]].forEach(([x, k, o]) => solido('wheel', posa({ px: 292, py: 1140, dx: x - 292, z: .052 * v0, rz: sin(vt_ * .8) * .6 }, V3), { ...vo, pelle: k, ox: o, vivo: .6, bordo: 6 }));
+  if (t > 3) for (let i = 0; i < 4; i++) { const q = (t * .7 + i / 4) % 1, g = .4 * (.4 + q) * clamp((1 - q) * 3) * en, w = punto(V3, 925, 1110); solido('puff', posa({ px: 64, py: 64, dx: w[0] - 64 + q * 120, dy: w[1] - 64 - q * 50, z: w[2], sx: g, sy: g, sz: g }), { vis: 0, out: 1, gloss: .04, luce: .5, bordo: 8 }); } flat2d();
+  if (c1 > .01) ombra(940, 1230, 230, 330, .3 * c1); gruppo(); solido('cactusR', posa({ px: 930, py: 1370, z: .09 * c1, rz: sin(after(2.5) * 1.5) * .04, ry: -sin(after(2.5) * 1.2) * .3 * c1 }), { rel: c1, out: on(2.5, .5), back: c1 > .1, gloss: .2 }); flat2d();
+  const g0 = su(2.2); if (g0 > .01) ombra(615, 1275, 600, 190, .34 * g0); gruppo(); solido('sign', posa({ px: 604, py: 1374, z: .1 * g0, rx: .1 * g0, ry: sin(after(2.2) * .9) * .12 * g0 }), { rel: g0, back: g0 > .1, gloss: .12 }); flat2d();
+  // limoni che volano verso chi guarda, rotolando
+  for (let i = 0; i < 7; i++) { const q = t - 3.4 - i * .62, x = sin(i * 2.4); if (q < 0) continue; const s = 2.3 + (i % 3) * .3, p = (q % (s + 2.6)) / s; if (p < 1) ombra(650 + x * 420 * p + 60, 700 - 1700 * p + 2100 * p * p + 170, 130 + 70 * p, 130 + 70 * p, .3); }
+  gruppo(); for (let i = 0; i < 7; i++) { const q = t - 3.4 - i * .62, x = sin(i * 2.4); if (q < 0) continue; const s = 2.3 + (i % 3) * .3, p = (q % (s + 2.6)) / s; if (p < 1) solido('lemon', posa({ px: 64, py: 72, dx: 586 + x * 420 * p, dy: 628 - 1700 * p + 2100 * p * p, z: .14 + .5 * p, rx: p * 9 + i, ry: p * 7 * x + i, rz: -p * 6 * x, sx: .85, sy: .85, sz: .85 }), { back: true, vis: 0, out: 1, gloss: .5, vivo: .75, bordo: 12 }); } flat2d();
+  // protagonista: apre gli occhi, si gonfia, salta fuori e fa una giravolta
+  const up = t > W0, gonf = t > .75 ? back((t - .75) / .5) * lift : 0, fuori = t > 1.1 ? ease(clamp((t - 1.1) / .8)) * lift : 0, j = t - S.jump, jp = clamp(j / .8), hop = Math.max(j < .8 ? sin(jp * PI) : 0, t > 1.1 && t < 1.9 ? sin((t - 1.1) / .8 * PI) : 0), talk = S.talking && t < S.until - .6;
+  const twitch = t > .25 && t < .8 ? sin(t * 45) * .025 : 0, giro = (t > 1.1 && t < 2 ? ease(clamp((t - 1.1) / .85)) : 0) * 2 * PI * (t < 1.95 ? 1 : 0) + (j < .8 ? ease(jp) * 2 * PI : 0), big = 1 + .28 * fuori, sq = 1 + (talk ? sin(t * 16) * .02 : sin(after(1.9) * 2.4) * .014) - twitch, live = on(1.1, .5), z = .3 * fuori + hop * .1;
+  const B3 = posa({ px: 200, py: 1356, dy: -hop * 130, z, pz: 0, ry: giro + sin(after(2) * 1.1) * .32 * fuori, rx: -.08 * fuori, rz: -sin(after(1.9) * 2.2) * .04 - twitch, sx: big * (2 - sq), sy: big * sq, sz: big });
+  const sh = 1 + fuori * .25 - hop * .35; layer('hsh', 0, { px: 200, py: 1356, sx: sh, sy: sh, dx: z * 60, a: 1 - hop * .4 }); if (fuori > .01) ombra(210 + z * 110, 1260 + z * 130, 300, 340, .42 * fuori);
   if (t < 1.6) { const q = on(W0, 1); layer('zzz', z, { px: 290, py: 1090, dy: -q * 130, dx: q * 40, sx: 1 + q * .4, sy: 1 + q * .4, a: 1 - q }); }
-  const o = { par: H, out: live }; layer('armL', z, { ...o, px: 106, py: 1224, rot: (.25 + sin(t * 2.6) * .15) * live }); layer('armR', z, { ...o, px: 294, py: 1224, rot: (talk ? -1.9 - sin(t * 9) * .35 : -.25 - sin(t * 2) * .1) * live });
-  layer('body', z, o); const open = up && !(t % 3.4 < .13 && t > 1.6), lid = clamp((t - W0) / .22);
-  if (!haveV) { layer('m0', z, { ...o, vis: 0 }); if (!open) layer('eclosed', z, { ...o, vis: 0 }); }
-  if (open) layer('eopen', z, { ...o, vis: 0, py: 1198, sy: lid });
-  if (talk) { // la bocca stampata si copre con la buccia vera, presa dalla fronte
-    const m = [1, 2, 0, 1, 2][Math.floor(t * 9) % 5], b = A.body, x = 166, y = 1133, w = 68, h = 28, q = [(b[4] + (x - b[0]) / b[2] * b[6]) / AW, (b[5] + (y - b[1]) / b[3] * b[7]) / AH, (b[4] + (x + w - b[0]) / b[2] * b[6]) / AW, (b[5] + (y + h - b[1]) / b[3] * b[7]) / AH];
-    quad([x, y, w, h], q, z, 200, 1147, 0, 105, 0, 1, 1, H, 1, 1, 1, 1, 1); layer('m' + m, z, { ...o, vis: 0 });
-  }
-  S.hero = [H(100, 1080), H(300, 1360)];
+  gruppo(); const bo = { rel: gonf, out: live, back: fuori > .02, gloss: .45, vivo: .7 }, w1 = (.25 + sin(t * 2.6) * .15) * live, w2 = (talk ? -1.9 - sin(t * 9) * .35 : -.25 - sin(t * 2) * .1) * live;
+  solido('body', B3, bo); solido('armL', posa({ px: 106, py: 1224, z: .01 * gonf, rz: w1, ry: -.3 * live }, B3), bo); solido('armR', posa({ px: 294, py: 1224, z: .01 * gonf, rz: w2, ry: .3 * live }, B3), bo);
+  const open = up && !(t % 3.4 < .13 && t > 2), lid = clamp((t - W0) / .22), fo = { rel: gonf, out: live, vis: 0, gloss: .1, bordo: 0, vivo: .7 };
+  if ((!haveV || gonf > .3) && !talk) solido('m0', B3, fo); if ((!haveV || gonf > .3) && !open) solido('eclosed', B3, fo);
+  if (open) solido('eopen', lid < 1 ? posa({ px: 200, py: 1198, sy: lid }, B3) : B3, { ...fo, gloss: .7 });
+  if (talk) { solido('patch', B3, { ...bo, back: false, pelle: 'body', oy: -103 }); solido('m' + [1, 2, 0, 1, 2][Math.floor(t * 9) % 5], B3, fo); }
+  flat2d(); S.hero = [punto(B3, 95, 1080, .05), punto(B3, 305, 1360, .05)];
   if (t > S.until) { if (S.line + 1 < LINES.length) say(LINES[++S.line]); else S.talking = false; }
   flush(tex); S.bub = S.talking ? back((t - S.say) / .3) : Math.max(0, S.bub - dt * 5);
-  if (S.bub > .01 && bt) { gl.uniformMatrix3fv(U.L, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3f(U.O, 0, 0, 0); quad([155, 738, 660, 284], [0, 0, 1, 1], .4 * lift, 285, 1030, 0, -hop * 100, 0, S.bub, S.bub); flush(bt); }
+  if (S.bub > .01 && bt) { gl.uniformMatrix3fv(U.L, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.uniform3f(U.O, 0, 0, 0); quad([155, 738, 660, 284], [0, 0, 1, 1], .48 * lift, 285, 1010, 0, -hop * 100, 0, S.bub, S.bub); flush(bt); }
 }
 
 /* ---------- posa: quattro angoli sullo schermo -> matrice 3D ---------- */
@@ -329,17 +368,22 @@ function resize() { const d = Math.min(devicePixelRatio || 1, 2); W = cv.clientW
 let prev = 0, lastC;
 function frame(ms) {
   requestAnimationFrame(frame); const dt = Math.min(.12, (ms - prev) / 1000 || 0); prev = ms; now += dt; R.frames++; if (cv.clientWidth !== W || cv.clientHeight !== Hh) resize(); grab();
-  gl.viewport(0, 0, cv.width, cv.height); R.err ? gl.clearColor(.114, .31, .847, 1) : gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND);
+  gl.viewport(0, 0, cv.width, cv.height); R.err ? gl.clearColor(.114, .31, .847, 1) : gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh); gl.useProgram(PV); gl.uniform2f(uZ, W / s / vw, Hh / s / vh); gl.bindTexture(gl.TEXTURE_2D, vt[front]); gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); for (let i = 2; i < 5; i++) gl.disableVertexAttribArray(i); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
   if (pose) lastC = pose; const held = lastC && now - seen < .5; if (!held && !R.err) { S.lock = 0; lastC = null; return; }
   S.lock += dt; const c = held ? lastC : floatPose(now); R.view = c; light();
-  gl.useProgram(PS); gl.uniformMatrix4fv(U.M, false, R.M = matrix(c)); gl.uniform1i(U.s, 0); gl.uniform1i(U.m, 1); gl.uniform1i(U.r, 2); gl.uniform1f(U.vid, haveV && held ? 1 : 0); gl.uniformMatrix3fv(U.L, false, LM); gl.uniform3fv(U.O, LO);
-  if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh), h = homography(c); gl.uniformMatrix3fv(U.H, false, [h[0] - W / 2 * h[6], h[3] - Hh / 2 * h[6], h[6], h[1] - W / 2 * h[7], h[4] - Hh / 2 * h[7], h[7], h[2] - W / 2, h[5] - Hh / 2, 1]); gl.uniform2f(U.Z, 1 / (s * vw), 1 / (s * vh)); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, vt[front]); }
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, vis); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); [[3, 0], [2, 12], [4, 20], [2, 36], [2, 44]].forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 52, o); }); scene(dt);
+  R.M = matrix(c); let HV, ZV; if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh), h = homography(c); HV = [h[0] - W / 2 * h[6], h[3] - Hh / 2 * h[6], h[6], h[1] - W / 2 * h[7], h[4] - Hh / 2 * h[7], h[7], h[2] - W / 2, h[5] - Hh / 2, 1]; ZV = [1 / (s * vw), 1 / (s * vh)]; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, vt[front]); }
+  const wc = R.M[3] * .5 + R.M[7] * .7 + R.M[15], n0 = wc * .15, f0 = wc * 4;
+  for (const [p, u] of [[P3, X3], [PS, U]]) { gl.useProgram(p); gl.uniformMatrix4fv(u.M, false, R.M); gl.uniform1i(u.s, 0); gl.uniform1i(u.m, 1); gl.uniform1i(u.r, 2); gl.uniform1f(u.vid, haveV && held ? 1 : 0); gl.uniformMatrix3fv(u.L, false, LM); gl.uniform3fv(u.O, LO); if (HV) { gl.uniformMatrix3fv(u.H, false, HV); gl.uniform2fv(u.Z, ZV); } if (u.D) { gl.uniform2f(u.D, (f0 + n0) / (f0 - n0), -2 * f0 * n0 / (f0 - n0)); gl.uniform3fv(u.E, occhio(R.M)); } }
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, vis); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); in3 = false; bind2(); scene(dt);
+}
+// posizione di chi guarda, nello spazio dell'etichetta: serve ai riflessi
+function occhio(m) { const r = (a, b) => [m[a] , m[a + 4], m[a + 8], -m[a + 12]], A_ = [r(0), r(1), r(3)]; for (let c = 0; c < 3; c++) { let p = c; for (let k = c; k < 3; k++) if (Math.abs(A_[k][c]) > Math.abs(A_[p][c])) p = k; [A_[c], A_[p]] = [A_[p], A_[c]]; for (let k = 0; k < 3; k++) if (k !== c) { const f = A_[k][c] / A_[c][c]; for (let z = c; z < 4; z++) A_[k][z] -= f * A_[c][z]; } } return A_.map((q, i) => q[3] / q[i]); }
+function bind2() { gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); [[3, 0], [2, 12], [4, 20], [2, 36], [2, 44]].forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 52, o); });
 }
 addEventListener('pointerdown', (e) => {
   camera(); const first = !voice; if (first) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} voice = true; }
-  if (!R.M || !S.hero) return; const p = S.hero.map(([x, y]) => { const m = R.M, X = x / 1000, Y = y / 1000, Z = .34, w = m[3] * X + m[7] * Y + m[11] * Z + m[15]; return [((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / w + 1) / 2 * W, (1 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / w) / 2 * Hh]; });
+  if (!R.M || !S.hero) return; const p = S.hero.map(([x, y, Z]) => { const m = R.M, X = x / 1000, Y = y / 1000, w = m[3] * X + m[7] * Y + m[11] * Z + m[15]; return [((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / w + 1) / 2 * W, (1 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / w) / 2 * Hh]; });
   const hit = e.clientX > Math.min(p[0][0], p[1][0]) && e.clientX < Math.max(p[0][0], p[1][0]) && e.clientY > Math.min(p[0][1], p[1][1]) && e.clientY < Math.max(p[0][1], p[1][1]);
   if (first) { S.jump = S.t; S.line = 0; say(LINES[0]); } else if (hit) { S.jump = S.t; pop(300, 1100, .3); say(TICKLE); }
 });
@@ -347,7 +391,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { try
 
 camera();   // la richiesta parte subito, senza pulsante
 document.fonts?.load('84px Lilita').catch(() => {});
-Promise.all([img('atlas.webp'), img('vista.webp')]).then(([i, v]) => { tex = texture(i, true); vis = texture(v, true); resize(); R.start = performance.now(); requestAnimationFrame(frame); });
+Promise.all([img('atlas.webp'), img('vista.webp'), fetch('solidi.bin').then((r) => r.arrayBuffer())]).then(([i, v, g]) => { const cut = MESH.nv * 12; mv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, mv); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(g, 0, cut), gl.STATIC_DRAW); mi = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mi); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(g, cut), gl.STATIC_DRAW); tex = texture(i, true); vis = texture(v, true); resize(); R.start = performance.now(); requestAnimationFrame(frame); });
 img('target.webp').then((i) => {
   const c = document.createElement('canvas'), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, x = c.getContext('2d'); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, w, h).data; ref = { d: d.slice(), w, h }; const src = document.getElementById('trk').textContent + `
 const grey=(d,n)=>{const g=new Uint8Array(n);for(let i=0,p=0;i<n;i++,p+=4)g[i]=(d[p]*77+d[p+1]*150+d[p+2]*29)>>8;return g};let T;
