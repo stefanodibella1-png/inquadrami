@@ -1,14 +1,304 @@
-<!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquadrami</title><meta name="robots" content="noindex"><meta name="theme-color" content="#1d4fd8"><link rel="icon" href="../ar/img/lemon.webp"><link rel="stylesheet" href="../ar/app.css?v=2"></head>
-<body><div id="ar" data-mode="utente" data-lines="[&quot;Ehi, ciao! Ero solo un disegno.&quot;, &quot;Poi mi hai inquadrato, e adesso ti parlo.&quot;, &quot;Prova a toccarmi!&quot;]">
-<main id="intro">
-  <button id="go" type="button">Apri la fotocamera</button>
-  <p id="err" role="alert" hidden></p>
-  <button id="shot" type="button">Scatta una foto</button>
-  <input id="file" type="file" accept="image/*" capture="environment" hidden aria-label="Foto dell'etichetta">
-</main>
-<div id="stage" hidden><div id="view"></div>
-  <div id="hint"></div><div id="load"></div>
-  <button id="quit" type="button" hidden></button><button id="mute" type="button" hidden></button><button id="demo" type="button" hidden></button>
-  <button id="cta" type="button" hidden></button><section id="sheet" hidden><button id="close" type="button"></button></section>
-</div></div><script type="module" src="../ar/app.js?v=2"></script></body></html>
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquadrami</title><meta name="robots" content="noindex"><meta name="theme-color" content="#1d4fd8"><link rel="preload" href="atlas.webp" as="image" fetchpriority="high"><link rel="preload" href="target.webp" as="image"><link rel="icon" href="../ar/img/lemon.webp"><style>@font-face{font-family:Lilita;src:url(../ar/lilita.woff2)}html,body{margin:0;height:100%;background:#1d4fd8;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent}#c{position:fixed;inset:0;width:100%;height:100%;display:block}</style></head><body><canvas id="c" role="img" aria-label="Etichetta animata"></canvas><script type="text/plain" id="trk">// Riconoscimento e inseguimento di un'immagine piana. Nessuna libreria. Gira in un worker.
+function makeTracker(ref, RW, RH, mask) {
+  // ---------- utilità ----------
+  const rnd = (() => { let s = 12345; return () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
+  function blur(src, w, h) {
+    const t = new Uint8Array(w * h), o = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) { const r = y * w; t[r] = src[r]; t[r + w - 1] = src[r + w - 1]; for (let x = 1; x < w - 1; x++) t[r + x] = (src[r + x - 1] + 2 * src[r + x] + src[r + x + 1] + 2) >> 2; }
+    o.set(t); for (let y = 1; y < h - 1; y++) { const r = y * w; for (let x = 0; x < w; x++) o[r + x] = (t[r + x - w] + 2 * t[r + x] + t[r + x + w] + 2) >> 2; }
+    return o;
+  }
+  function resize(src, w, h, W, H) {
+    const o = new Uint8Array(W * H), kx = w / W, ky = h / H, n = Math.max(1, Math.round(kx));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let s = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const X = Math.min(w - 1.001, Math.max(0, (x + (i + .5) / n) * kx - .5)), Y = Math.min(h - 1.001, Math.max(0, (y + (j + .5) / n) * ky - .5)), a = X | 0, b = Y | 0, u = X - a, v = Y - b, p = b * w + a;
+        s += (src[p] * (1 - u) + src[p + 1] * u) * (1 - v) + (src[p + w] * (1 - u) + src[p + w + 1] * u) * v;
+      } o[y * W + x] = s / (n * n) + .5;
+    } return o;
+  }
+  const half = (s, w, h) => { const W = w >> 1, H = h >> 1, o = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = 2 * y * w + 2 * x; o[y * W + x] = (s[p] + s[p + 1] + s[p + w] + s[p + w + 1] + 2) >> 2; } return { d: o, w: W, h: H }; };
+  // ---------- angoli FAST-9 ----------
+  const CX = [0, 1, 2, 3, 3, 3, 2, 1, 0, -1, -2, -3, -3, -3, -2, -1], CY = [-3, -3, -2, -1, 0, 1, 2, 3, 3, 3, 2, 1, 0, -1, -2, -3];
+  function corners(im, w, h, th, cell, per, m) {
+    const off = CX.map((x, i) => CY[i] * w + x), gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), g = Array.from({ length: gw * gh }, () => []);
+    for (let y = m; y < h - m; y++) for (let x = m; x < w - m; x++) {
+      const p = y * w + x, c = im[p], hi = c + th, lo = c - th;
+      const a = im[p + off[0]], b = im[p + off[8]]; if (!(a > hi || a < lo || b > hi || b < lo)) continue;
+      const d = im[p + off[4]], e = im[p + off[12]]; if (!(d > hi || d < lo || e > hi || e < lo)) continue;
+      let bi = 0, di = 0, ok = false;
+      for (let i = 0; i < 25 && !ok; i++) { const v = im[p + off[i & 15]]; if (v > hi) { bi++; di = 0; } else if (v < lo) { di++; bi = 0; } else bi = di = 0; if (bi > 8 || di > 8) ok = true; }
+      if (!ok) continue;
+      let s = 0; for (let i = 0; i < 16; i++) { const v = Math.abs(im[p + off[i]] - c) - th; if (v > 0) s += v; }
+      const q = g[((y / cell) | 0) * gw + ((x / cell) | 0)];
+      let near = -1; for (let i = 0; i < q.length; i++) if (Math.abs(q[i][0] - x) < 4 && Math.abs(q[i][1] - y) < 4) { near = i; break; }
+      if (near >= 0) { if (q[near][2] < s) q[near] = [x, y, s]; } else q.push([x, y, s]);
+    }
+    const out = []; for (const q of g) { q.sort((a, b) => b[2] - a[2]); for (let i = 0; i < Math.min(per, q.length); i++) out.push(q[i]); }
+    return out;
+  }
+  // ---------- descrittore binario orientato (256 bit) ----------
+  const NR = 32, PAT = []; { const G = () => { let r; do r = (rnd() + rnd() + rnd() + rnd() - 2) * 10; while (Math.abs(r) > 12); return r; }; for (let i = 0; i < 256; i++) PAT.push([G(), G(), G(), G()]); }
+  const ROT = Array.from({ length: NR }, (_, k) => { const a = k / NR * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), o = new Int8Array(1024); PAT.forEach(([x, y, X, Y], i) => { const q = (x, y) => [Math.round(x * c - y * s), Math.round(x * s + y * c)], A = q(x, y), B = q(X, Y); o.set([A[0], A[1], B[0], B[1]].map((v) => Math.max(-15, Math.min(15, v))), i * 4); }); return o; });
+  const DISC = []; for (let y = -10; y <= 10; y++) for (let x = -10; x <= 10; x++) if (x * x + y * y <= 105) DISC.push([x, y]);
+  function describe(im, w, pts) {
+    const D = new Int32Array(pts.length * 8), offs = ROT.map((o) => { const r = new Int32Array(512); for (let i = 0; i < 512; i++) r[i] = o[i * 2 + 1] * w + o[i * 2]; return r; });
+    pts.forEach(([x, y], n) => {
+      const p = y * w + x; let mx = 0, my = 0; for (const [a, b] of DISC) { const v = im[p + b * w + a]; mx += a * v; my += b * v; }
+      const k = Math.round(((Math.atan2(my, mx) / (2 * Math.PI) + 1) % 1) * NR) % NR, o = offs[k];
+      for (let i = 0; i < 8; i++) { let v = 0; for (let j = 0; j < 32; j++) { const q = (i * 32 + j) * 2; v |= (im[p + o[q]] < im[p + o[q + 1]] ? 1 : 0) << j; } D[n * 8 + i] = v; }
+    }); return D;
+  }
+  const pop = (v) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24; };
+  // ---------- omografia: minimi quadrati pesati ----------
+  function solveH(P, W) { // P: [x,y,u,v]; x,y in unità del disegno
+    const n = P.length; if (n < 4) return null;
+    let mu = 0, mv = 0; for (const p of P) { mu += p[2]; mv += p[3]; } mu /= n; mv /= n; let sc = 0; for (const p of P) sc += Math.abs(p[2] - mu) + Math.abs(p[3] - mv); sc = sc / (2 * n) || 1;
+    const A = new Float64Array(72);
+    const add = (r, b, w) => { for (let i = 0; i < 8; i++) { if (!r[i]) continue; const k = w * r[i]; for (let j = i; j < 8; j++) A[i * 9 + j] += k * r[j]; A[i * 9 + 8] += k * b; } };
+    for (let i = 0; i < n; i++) { const [X, Y, U, V] = P[i], x = X - .5, y = Y - .7, u = (U - mu) / sc, v = (V - mv) / sc, w = W ? W[i] : 1; if (!w) continue; add([x, y, 1, 0, 0, 0, -u * x, -u * y], u, w); add([0, 0, 0, x, y, 1, -v * x, -v * y], v, w); }
+    for (let i = 0; i < 8; i++) for (let j = 0; j < i; j++) A[i * 9 + j] = A[j * 9 + i];
+    for (let c = 0; c < 8; c++) { let b = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r * 9 + c]) > Math.abs(A[b * 9 + c])) b = r; if (Math.abs(A[b * 9 + c]) < 1e-10) return null; if (b !== c) for (let j = 0; j < 9; j++) { const t = A[c * 9 + j]; A[c * 9 + j] = A[b * 9 + j]; A[b * 9 + j] = t; } for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r * 9 + c] / A[c * 9 + c]; if (f) for (let j = c; j < 9; j++) A[r * 9 + j] -= f * A[c * 9 + j]; } }
+    const h = Array.from({ length: 8 }, (_, i) => A[i * 9 + 8] / A[i * 9 + i]); h.push(1);
+    const g = []; for (let j = 0; j < 3; j++) { g[j] = sc * h[j] + mu * h[6 + j]; g[3 + j] = sc * h[3 + j] + mv * h[6 + j]; g[6 + j] = h[6 + j]; }
+    for (let i = 0; i < 3; i++) g[i * 3 + 2] -= .5 * g[i * 3] + .7 * g[i * 3 + 1];
+    const z = g[8]; return Math.abs(z) < 1e-9 ? null : g.map((v) => v / z);
+  }
+  const map = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w, w]; };
+  const AR = RH / RW, CORN = [[0, 0], [1, 0], [1, AR], [0, AR]];
+  function sane(H, w, h) {
+    const c = CORN.map(([x, y]) => map(H, x, y)); if (c.some((p) => !(p[2] > .05))) return false;
+    let area = 0; for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4], d = c[(i + 2) % 4]; area += a[0] * b[1] - b[0] * a[1]; if ((b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0]) <= 0) return false; }
+    // un rettangolo rigido visto da una fotocamera: lati ortogonali e nelle giuste proporzioni
+    const f = .77 * Math.max(w, h), col = (i) => [(H[i] - w / 2 * H[6 + i]) / f, (H[3 + i] - h / 2 * H[6 + i]) / f, H[6 + i]], A = col(0), B = col(1), na = Math.hypot(...A), nb = Math.hypot(...B);
+    if (Math.abs(Math.log(na / nb)) > .2 || Math.abs(A[0] * B[0] + A[1] * B[1] + A[2] * B[2]) > .2 * na * nb) return false;
+    const l = (i, j) => Math.hypot(c[i][0] - c[j][0], c[i][1] - c[j][1]), q = (a, b) => Math.max(a, b) / Math.min(a, b);
+    return area / 2 > w * h * .015 && q(l(0, 1), l(2, 3)) < 2.2 && q(l(1, 2), l(3, 0)) < 2.2 && q(l(0, 1) * AR, l(1, 2)) < 2.6;
+  }
+  // ---------- preparazione del disegno ----------
+  const free = (x, y) => !mask || !(x > mask[0] && x < mask[2] && y > mask[1] && y < mask[3]);
+  const LV = [], pos = [], des = [];
+  for (let s = 1; RW * s > 90; s /= 1.26) {
+    const w = Math.round(RW * s), h = Math.round(RH * s), d = blur(s === 1 ? ref : resize(ref, RW, RH, w, h), w, h); LV.push({ d, w, h });
+    let c = corners(d, w, h, 14, 18, 3, 17).filter((p) => free(p[0] / w, p[1] / w)); c.sort((a, b) => b[2] - a[2]); c = c.slice(0, 340);
+    const D = describe(d, w, c); c.forEach((p) => pos.push((p[0] + .5) / w, (p[1] + .5) / w)); des.push(...D);
+  }
+  const RP = Float32Array.from(pos), RD = Int32Array.from(des), RN = RP.length / 2;
+  const TP = corners(LV[0].d, LV[0].w, LV[0].h, 16, Math.round(RW / 11), 1, 10).map((p) => [(p[0] + .5) / RW, (p[1] + .5) / RW]).filter((p) => free(p[0], p[1]));
+  // ---------- ricerca nell'immagine intera ----------
+  function detect(im, w, h) {
+    const b = blur(im, w, h); let c = corners(b, w, h, 14, 22, 5, 17); if (c.length < 140) c = corners(b, w, h, 7, 22, 5, 17);
+    if (c.length > 700) { c.sort((x, y) => y[2] - x[2]); c.length = 700; }
+    const D = describe(b, w, c), M = [];
+    for (let i = 0; i < c.length; i++) {
+      const o = i * 8, a0 = D[o], a1 = D[o + 1], a2 = D[o + 2], a3 = D[o + 3], a4 = D[o + 4], a5 = D[o + 5], a6 = D[o + 6], a7 = D[o + 7]; let b1 = 257, b2 = 257, k = -1;
+      for (let j = 0, q = 0; j < RN; j++, q += 8) {
+        let d = pop(a0 ^ RD[q]) + pop(a1 ^ RD[q + 1]); if (d > 40) continue; d += pop(a2 ^ RD[q + 2]) + pop(a3 ^ RD[q + 3]); if (d >= b2) continue; d += pop(a4 ^ RD[q + 4]) + pop(a5 ^ RD[q + 5]) + pop(a6 ^ RD[q + 6]) + pop(a7 ^ RD[q + 7]);
+        if (d < b1) { if (k < 0 || Math.abs(RP[2 * k] - RP[2 * j]) + Math.abs(RP[2 * k + 1] - RP[2 * j + 1]) > .04) b2 = b1; b1 = d; k = j; }
+        else if (d < b2 && Math.abs(RP[2 * k] - RP[2 * j]) + Math.abs(RP[2 * k + 1] - RP[2 * j + 1]) > .04) b2 = d;
+      }
+      if (k >= 0 && b1 < 72 && b1 < .86 * b2) M.push([RP[2 * k], RP[2 * k + 1], c[i][0] + .5, c[i][1] + .5, b1]);
+    }
+    if (M.length < 10) return null; M.sort((x, y) => x[4] - y[4]); if (M.length > 260) M.length = 260;
+    let best = null, bn = 0; const top = Math.min(M.length, 110);
+    for (let it = 0; it < 500; it++) {
+      const lim = Math.min(top, 14 + (it >> 1)), s = []; let g = 0; while (s.length < 4 && g++ < 30) { const m = M[(rnd() * lim) | 0]; if (s.every((q) => Math.hypot(q[0] - m[0], q[1] - m[1]) > .12 && Math.hypot(q[2] - m[2], q[3] - m[3]) > 8)) s.push(m); }
+      if (s.length < 4) continue; const H = solveH(s); if (!H || !sane(H, w, h)) continue;
+      let n = 0; for (const m of M) { const p = map(H, m[0], m[1]), dx = p[0] - m[2], dy = p[1] - m[3]; if (dx * dx + dy * dy < 20) n++; }
+      if (n > bn) { bn = n; best = H; if (n > 45 && n > M.length * .6) break; }
+    }
+    if (bn < 9) return null;
+    for (let k = 0; k < 3; k++) { const I = M.filter((m) => { const p = map(best, m[0], m[1]); return Math.hypot(p[0] - m[2], p[1] - m[3]) < 5; }), H = solveH(I); if (!H || !sane(H, w, h)) break; best = H; }
+    return best;
+  }
+  // ---------- inseguimento: confronto di tasselli ----------
+  const T = new Float32Array(169);
+  function step(im, w, h, H, s, R, r, count, minC) { // s: scala fotogramma (1 o .5)
+    const out = [], cs = [], N = (2 * r + 1) ** 2, st = Math.max(1, Math.floor(TP.length / count));
+    for (let n = 0; n < TP.length; n += st) {
+      const [x, y] = TP[n], p = map(H, x, y), e = .01, px = map(H, x + e, y), py = map(H, x, y + e), a = (px[0] - p[0]) / e * s, b = (py[0] - p[0]) / e * s, c = (px[1] - p[1]) / e * s, d = (py[1] - p[1]) / e * s, det = a * d - b * c; if (!(det > 1)) continue;
+      const cx = p[0] * s - .5, cy = p[1] * s - .5, ix = Math.round(cx), iy = Math.round(cy), m = R + r + 1; if (ix < m || iy < m || ix >= w - m || iy >= h - m) continue;
+      let li = 0, sz = Math.sqrt(det); while (li < LV.length - 1 && LV[li + 1].w > sz * .95) li++; const L = LV[li], q = L.w;
+      let sum = 0, sq = 0, i = 0, ok = true;
+      for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) { const X = (x + (d * u - b * v) / det) * q - .5, Y = (y + (a * v - c * u) / det) * q - .5; if (X < 0 || Y < 0 || X >= L.w - 1 || Y >= L.h - 1) { ok = false; T[i++] = 0; continue; } const A = X | 0, B = Y | 0, f = X - A, g = Y - B, o = B * L.w + A, z = (L.d[o] * (1 - f) + L.d[o + 1] * f) * (1 - g) + (L.d[o + L.w] * (1 - f) + L.d[o + L.w + 1] * f) * g; T[i++] = z; sum += z; sq += z * z; }
+      if (!ok) continue; const vt = sq - sum * sum / N; if (vt < N * 60) continue; const mt = sum / N;
+      let bs = -1, bx = 0, by = 0; const S = 2 * R + 1, sc = new Float32Array(S * S);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        let s1 = 0, s2 = 0, c1 = 0, k = 0; for (let v = -r; v <= r; v++) { let o = (iy + dy + v) * w + ix + dx - r; for (let u = -r; u <= r; u++) { const z = im[o++]; s1 += z; s2 += z * z; c1 += z * T[k++]; } }
+        const vi = s2 - s1 * s1 / N, z = vi < N * 12 ? -1 : (c1 - s1 * mt) / Math.sqrt(vi * vt); sc[(dy + R) * S + dx + R] = z; if (z > bs) { bs = z; bx = dx; by = dy; }
+      }
+      if (bs < minC) continue; let fx = 0, fy = 0; const o = (by + R) * S + bx + R;
+      if (Math.abs(bx) < R && Math.abs(by) < R) { const l = sc[o - 1], g = sc[o + 1], u = sc[o - S], v = sc[o + S]; fx = (l - g) / (2 * (l - 2 * bs + g) || 1); fy = (u - v) / (2 * (u - 2 * bs + v) || 1); fx = Math.max(-.5, Math.min(.5, fx)); fy = Math.max(-.5, Math.min(.5, fy)); }
+      out.push([x, y, (ix + bx + fx + .5) / s, (iy + by + fy + .5) / s]); cs.push(bs);
+    }
+    return { P: out, C: cs, tried: Math.ceil(TP.length / st) };
+  }
+  function robust(P, C, H0, t) {
+    let H = H0; // prima: traslazione mediana, poi pesi robusti
+    const med = (a) => a.sort((x, y) => x - y)[a.length >> 1], D = P.map((p) => { const q = map(H, p[0], p[1]); return [p[2] - q[0], p[3] - q[1]]; }), mx = med(D.map((d) => d[0])), my = med(D.map((d) => d[1]));
+    let W = D.map((d, i) => Math.hypot(d[0] - mx, d[1] - my) < 3 * t ? C[i] : 0), n = 0;
+    for (let k = 0; k < 5; k++) { const G = solveH(P, W); if (!G) return null; H = G; n = 0; const tt = t * (k < 2 ? 2 : 1); W = P.map((p, i) => { const q = map(H, p[0], p[1]), e = Math.hypot(p[2] - q[0], p[3] - q[1]) / tt; if (e < 1) { n++; return C[i] * (1 - e * e) ** 2; } return 0; }); }
+    return { H, n };
+  }
+  function track(im, w, h, H, wide) {
+    const q = half(im, w, h), a = step(q.d, q.w, q.h, H, .5, wide ? 5 : 8, 4, 70, .55); if (a.P.length < 10) return null;
+    const A = robust(a.P, a.C, H, 5); if (!A || A.n < 9 || !sane(A.H, w, h)) return null;
+    const b = step(im, w, h, A.H, 1, 3, 5, 130, .6); if (b.P.length < 12) return null;
+    const B = robust(b.P, b.C, A.H, 2.5); if (!B || !spread(B, b.P) || B.n < 12 || B.n < b.tried * .14 || !sane(B.H, w, h)) return null; qual = B.n / b.tried; return B.H;
+  }
+  function spread(B, P) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const p of P) { const q = map(B.H, p[0], p[1]); if (Math.hypot(q[0] - p[2], q[1] - p[3]) < 2.5) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } } return x1 - x0 > .4 && y1 - y0 > .5; }
+  let last = null, qual = 0;
+  return {
+    size: RN, points: TP.length,
+    process(im, w, h) { let old = null; if (last) { last = track(im, w, h, last); if (last && qual > .5) return { H: last, mode: 't', q: qual }; old = last; }
+      // aggancio debole o perso: si ricontrolla su tutta l'immagine
+      const q0 = qual, H = detect(im, w, h), N = H && track(im, w, h, H, true); if (N && (!old || qual >= q0 * .9)) last = N; else if (old) { last = q0 > .3 ? old : null; } else last = null;
+      return { H: last, mode: 'd', raw: !!H, q: qual }; },
+    reset() { last = null; }, corners: (H) => CORN.map(([x, y]) => map(H, x, y).slice(0, 2)),
+  };
+}
+</script><script>'use strict';
+const LINES = ['Ehi, ciao! Ero solo un disegno.', 'Poi mi hai inquadrato, e adesso ti parlo.', 'Toccami: ti faccio sentire la voce!'];
+const TICKLE = 'Ehi, mi fai il solletico!';
+const A = {"sky":[0,0,1000,1414,0,0,1000,1414],"sun":[160,-10,680,680,1006,0,680,680],"etna":[60,340,880,570,1006,686,880,570],"van":[170,740,760,460,0,1420,760,460],"town":[30,560,940,350,766,1420,940,350],"cactusL":[-30,760,280,330,1692,0,280,330],"cactusR":[790,1050,280,330,1692,336,280,330],"body":[70,1050,260,310,1712,1420,260,310],"sign":[310,1170,580,210,0,1886,580,210],"wheel":[226,1074,132,132,586,1886,172,172],"lemon":[0,0,128,128,764,1886,166,166],"puff":[0,0,128,128,936,1886,166,166],"eopen":[130,1130,140,110,1006,1262,182,143],"eclosed":[130,1130,140,110,1194,1262,182,143],"crate":[410,640,480,130,1382,1262,480,130],"armL":[50,1210,70,100,1892,686,91,130],"armR":[280,1210,70,100,1892,822,91,130],"m0":[160,1230,80,60,1892,958,104,78],"m1":[160,1230,80,60,1892,1042,104,78],"m2":[160,1230,80,60,1892,1126,104,78],"dot":[0,0,40,40,2002,958,40,40],"_w":[0,0,10,10,2040,2088,6,6]}, AW = 2048, AH = 2096, RATIO = 1.414;
+const TRACK_MASK = [0.46, 0.755, 0.83, 1.13];      // zona della maiolica: può contenere il codice, non si usa per l'aggancio
+const cv = document.getElementById('c'), gl = cv.getContext('webgl2', { antialias: true, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false });
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), sin = Math.sin, PI = Math.PI;
+const back = (t) => { t = clamp(t) - 1; return 1 + 2.7 * t ** 3 + 1.7 * t * t; }, ease = (t) => t * t * (3 - 2 * t);
+const img = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+
+/* ---------- WebGL ---------- */
+const prog = (v, f, at) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); gl.attachShader(p, h); } at.forEach((n, i) => gl.bindAttribLocation(p, i, n)); gl.linkProgram(p); return p; };
+const PS = prog('attribute vec3 p;attribute vec2 t;attribute vec4 k;uniform mat4 M;varying vec2 v;varying vec4 c;void main(){v=t;c=k;gl_Position=M*vec4(p,1.);}', 'precision mediump float;varying vec2 v;varying vec4 c;uniform sampler2D s;void main(){gl_FragColor=texture2D(s,v)*vec4(c.rgb*c.a,c.a);}', ['p', 't', 'k']);
+const PV = prog('attribute vec2 p;uniform vec2 z;varying vec2 v;void main(){v=vec2(.5)+p*z*vec2(.5,-.5);gl_Position=vec4(p,0.,1.);}', 'precision mediump float;varying vec2 v;uniform sampler2D s;void main(){gl_FragColor=vec4(texture2D(s,v).rgb,1.);}', ['p']);
+const uM = gl.getUniformLocation(PS, 'M'), uZ = gl.getUniformLocation(PV, 'z');
+const MAXQ = 160, V = new Float32Array(MAXQ * 36), vb = gl.createBuffer(), ib = gl.createBuffer(), fb = gl.createBuffer();
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); { const I = new Uint16Array(MAXQ * 6); for (let i = 0; i < MAXQ; i++) I.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW); }
+gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, V.byteLength, gl.DYNAMIC_DRAW);
+const texture = (src, mip) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); mip = mip && !!window.WebGL2RenderingContext && gl instanceof WebGL2RenderingContext; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR); if (src) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); if (mip) gl.generateMipmap(gl.TEXTURE_2D); } return t; };
+let nq = 0, tex;
+const flush = (t) => { if (!nq) return; gl.bindTexture(gl.TEXTURE_2D, t); gl.bufferSubData(gl.ARRAY_BUFFER, 0, V.subarray(0, nq * 36)); gl.drawElements(gl.TRIANGLES, nq * 6, gl.UNSIGNED_SHORT, 0); nq = 0; };
+// quadrilatero: b = riquadro nel disegno, perno (px,py), spostamento, rotazione, scala, z verso chi guarda
+function quad(b, u, z, px, py, dx, dy, rot, sx, sy, par, r = 1, g = 1, bl = 1, a = 1) {
+  const c = Math.cos(rot), s = sin(rot); let o = nq++ * 36;
+  for (let i = 0; i < 4; i++) {
+    const L = i === 0 || i === 3, T = i < 2, ex = (b[0] + (L ? 0 : b[2]) - px) * sx, ey = (b[1] + (T ? 0 : b[3]) - py) * sy; let X = px + dx + ex * c - ey * s, Y = py + dy + ex * s + ey * c; if (par) [X, Y] = par(X, Y);
+    V[o++] = X / 1000; V[o++] = Y / 1000; V[o++] = z; V[o++] = L ? u[0] : u[2]; V[o++] = T ? u[1] : u[3]; V[o++] = r; V[o++] = g; V[o++] = bl; V[o++] = a;
+  }
+}
+const UV = {}; for (const k in A) { const b = A[k]; UV[k] = [b[4] / AW, b[5] / AH, (b[4] + b[6]) / AW, (b[5] + b[7]) / AH]; }
+const layer = (k, z, o = {}) => { const b = A[k]; quad(b, UV[k], z, o.px ?? b[0] + b[2] / 2, o.py ?? b[1] + b[3] / 2, o.dx || 0, o.dy || 0, o.rot || 0, o.sx ?? 1, o.sy ?? 1, o.par, 1, 1, 1, o.a ?? 1); };
+const sprite = (k, x, y, z, size, rot = 0, col) => { const h = size / 2; quad([x - h, y - h, size, size], UV[k], z, x, y, 0, 0, rot, 1, 1, null, ...(col || [1, 1, 1])); };
+const aff = (px, py, dx, dy, rot, sx, sy) => { const c = Math.cos(rot), s = sin(rot); return (x, y) => { const a = (x - px) * sx, b = (y - py) * sy; return [px + dx + a * c - b * s, py + dy + a * s + b * c]; }; };
+
+/* ---------- audio ---------- */
+let ac, voice = false;
+const pop = (f, to, d = .18, t = 'triangle', v = .18) => { if (!voice || !ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = t; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + d); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d); };
+const speak = (s) => { if (!voice || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'it-IT'; u.pitch = 1.5; u.rate = 1.05; const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v; speechSynthesis.speak(u); } catch {} };
+
+/* ---------- scena ---------- */
+const S = { t: 0, line: -1, until: 1, say: 0, talking: false, jump: -9, bub: 0 }, bc = document.createElement('canvas'); bc.width = 1024; bc.height = 440; let bt;
+function say(s) {
+  const c = bc.getContext('2d'); c.clearRect(0, 0, 1024, 440); c.lineWidth = 12; c.lineJoin = 'round'; c.strokeStyle = '#1a1230'; c.fillStyle = '#fff'; c.beginPath(); c.roundRect ? c.roundRect(12, 12, 1000, 320, 60) : c.rect(12, 12, 1000, 320); c.fill(); c.stroke(); c.beginPath(); c.moveTo(150, 326); c.lineTo(120, 424); c.lineTo(260, 326); c.fill(); c.stroke(); c.fillRect(156, 312, 98, 20);
+  c.fillStyle = '#1a1230'; c.font = '84px Lilita, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const R = ['']; for (const w of s.split(' ')) { const t = (R[R.length - 1] + ' ' + w).trim(); if (c.measureText(t).width > 900) R.push(w); else R[R.length - 1] = t; } R.forEach((r, i) => c.fillText(r, 512, 176 + (i - (R.length - 1) / 2) * 92));
+  gl.deleteTexture(bt); bt = texture(bc, true); speak(s); S.say = S.t; S.talking = true; S.until = S.t + 1 + s.length * .07; pop(420, 760, .12);
+}
+const COL = [[1, .81, .2], [.9, .22, .23], [.9, .22, .23]];
+function scene(dt) {
+  const w0 = S.t; S.t += dt; const t = S.t, k = back(t / .6), van = aff(500, 1140, sin(t * .8) * 20 * k, -Math.abs(sin(t * 9)) * 5, sin(t * 9) * .003, 1, 1);
+  if (w0 < .45 && t >= .45) pop(300, 900, .25);
+  layer('sky', 0); layer('sun', .02 * k, { px: 500, py: 330, rot: t * .12 }); layer('etna', .05 * k, { dx: t < 1.1 ? sin(t * 60) * 3 : 0 });
+  for (let i = 0; i < 34; i++) { const q = (t + i * .137) % 1.5, vx = sin(i * 12.9) * 220, vy = 420 + 200 * Math.abs(sin(i * 7.7)); sprite('dot', 500 + vx * q, 384 - vy * q + 420 * q * q, (.06 + q * .06) * k, (12 + 6 * (i % 3)) * (1 - q / 1.5) * clamp(t * 3), 0, COL[i % 3]); }
+  for (let i = 0; i < 12; i++) { const q = (t * .22 + i / 12) % 1; sprite('puff', 500 + sin(i * 5) * 30 + q * 120, 360 - q * 360, (.055 + q * .05) * k, 130 * (.4 + q * 1.1) * clamp((1 - q) * 4)); }
+  layer('town', .1 * k); layer('cactusL', .2 * k, { px: 108, py: 1080, rot: sin(t * 1.7) * .03 });
+  layer('van', .17 * k, { par: van }); layer('crate', .17 * k, { par: van });
+  for (const x of [292, 842]) { const b = A.wheel; quad([x - b[2] / 2, 1140 - b[3] / 2, b[2], b[3]], UV.wheel, .17 * k, x, 1140, 0, 0, sin(t * .8) * .6, 1, 1, van); }
+  for (let i = 0; i < 4; i++) { const q = (t * .7 + i / 4) % 1; sprite('puff', 925 + q * 120, 1110 - q * 50, .17 * k, 50 * (.4 + q) * clamp((1 - q) * 3)); }
+  layer('cactusR', .25 * k, { px: 930, py: 1370, rot: sin(t * 1.5 + 1) * .03 }); layer('sign', .22 * k);
+  for (let i = 0; i < 7; i++) { const q = t - 1 - i * .62, x = sin(i * 2.4); if (q < 0) continue; const s = 2.3 + (i % 3) * .3, p = (q % (s + 2.6)) / s; if (p < 1) sprite('lemon', 650 + x * 420 * p, 700 - 1700 * p + 2100 * p * p, .18 + .4 * p, 100, -p * 7 * x); }
+  // protagonista
+  const wake = back((t - .45) / .5), up = t > .45, j = t - S.jump, hop = j < .6 ? sin(j / .6 * PI) : 0, talk = S.talking && t < S.until - .6, big = up ? 1 + .28 * wake : 1, sq = 1 + (talk ? sin(t * 16) * .018 : sin(t * 2.4) * .012);
+  const H = aff(200, 1356, 0, -hop * 120, up ? -sin(t * 2.2) * .04 : 0, big * (2 - sq), big * sq), z = (.2 + (up ? .14 * wake : 0)) * k, open = up && t % 3.4 > .13;
+  layer('armL', z, { par: H, px: 106, py: 1224, rot: up ? .25 + sin(t * 2.6) * .15 : 0 }); layer('armR', z, { par: H, px: 294, py: 1224, rot: up ? (talk ? -1.9 - sin(t * 9) * .35 : -.25 - sin(t * 2) * .1) : 0 });
+  layer('body', z, { par: H }); layer(open ? 'eopen' : 'eclosed', z, { par: H }); layer('m' + (talk ? [1, 2, 0, 1, 2][Math.floor(t * 9) % 5] : 0), z, { par: H });
+  S.hero = [H(100, 1080), H(300, 1360)];
+  if (t > S.until) { if (S.line + 1 < LINES.length) say(LINES[++S.line]); else S.talking = false; }
+  flush(tex); S.bub = S.talking ? back((t - S.say) / .3) : Math.max(0, S.bub - dt * 5);
+  if (S.bub > .01 && bt) { quad([155, 738, 660, 284], [0, 0, 1, 1], .4 * k, 285, 1030, 0, -hop * 100, 0, S.bub, S.bub); flush(bt); }
+}
+
+/* ---------- posa: quattro angoli sullo schermo -> matrice 3D ---------- */
+let W = 1, Hh = 1, focal = 1000; // pixel CSS
+function homography(c) { // [0,1]x[0,RATIO] -> pixel
+  const [a, b, d, e] = c, dx1 = b[0] - d[0], dx2 = e[0] - d[0], sx = a[0] - b[0] + d[0] - e[0], dy1 = b[1] - d[1], dy2 = e[1] - d[1], sy = a[1] - b[1] + d[1] - e[1], q = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / q, h = (dx1 * sy - sx * dy1) / q, r = 1 / RATIO;
+  return [b[0] - a[0] + g * b[0], (e[0] - a[0] + h * e[0]) * r, a[0], b[1] - a[1] + g * b[1], (e[1] - a[1] + h * e[1]) * r, a[1], g, h * r, 1];
+}
+function matrix(c) {
+  const H = homography(c), f = focal, x = W / 2, y = Hh / 2, col = (i) => { const w = H[6 + i]; return [(H[i] - x * w) / f, (H[3 + i] - y * w) / f, w]; }, a = col(0), b = col(1), l = 2 / (Math.hypot(...a) + Math.hypot(...b)), n = [-(a[1] * b[2] - a[2] * b[1]) * l, -(a[2] * b[0] - a[0] * b[2]) * l, -(a[0] * b[1] - a[1] * b[0]) * l], Z = [f * n[0] + x * n[2], f * n[1] + y * n[2], n[2]];
+  const cl = (u, v, w) => [2 * u / W - w, w - 2 * v / Hh, 0, w]; return new Float32Array([...cl(H[0], H[3], H[6]), ...cl(H[1], H[4], H[7]), ...cl(...Z), ...cl(H[2], H[5], H[8])]);
+}
+function floatPose(t) { // il disegno fluttua al centro finché non si aggancia all'etichetta
+  const s = Math.min(W * .8, Hh * .82 / RATIO), ry = sin(t * .9) * .3, rx = sin(t * .7) * .08, D = focal;
+  return [[-.5, -.707], [.5, -.707], [.5, .707], [-.5, .707]].map(([u, v]) => { const X = u * s, Y = v * s, x = X * Math.cos(ry), z = -X * sin(ry), y = Y * Math.cos(rx) - z * sin(rx), q = Y * sin(rx) + z * Math.cos(rx), p = D / (D + q); return [W / 2 + x * p, Hh / 2 + (y + sin(t * 1.6) * 8) * p]; });
+}
+
+/* ---------- fotocamera e aggancio ---------- */
+let video, stream, vt = [], front = 0, haveV = false, busy = false, worker, ready = false, pend = false, lastT = -1, pose = null, seen = -9, mixK = 0, now = 0, camTry = 0;
+const small = document.createElement('canvas'), sc = small.getContext('2d', { alpha: false, willReadFrequently: true });
+async function camera() {
+  if (stream || camTry || !navigator.mediaDevices?.getUserMedia) return; camTry = 1;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+    if (document.hidden) { s.getTracks().forEach((x) => x.stop()); return; }
+    stream = s; video = document.createElement('video'); video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.srcObject = s; await video.play();
+    try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {}
+  } catch (e) { R.err = e.name; } finally { camTry = 0; }
+}
+function uploadVideo(i) { vt[i] ||= texture(null); gl.bindTexture(gl.TEXTURE_2D, vt[i]); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video); }
+function grab() {
+  if (!video || !video.videoWidth || video.readyState < 2 || video.currentTime === lastT || busy) return; lastT = video.currentTime;
+  const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh), sw = W / s, sh = Hh / s; focal = .77 * Math.max(vw, vh) * s;
+  uploadVideo(1 - front); if (!ready) { front = 1 - front; haveV = true; return; }
+  const f = 640 / Math.max(W, Hh), w = Math.round(W * f / 2) * 2, h = Math.round(Hh * f / 2) * 2; if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  sc.drawImage(video, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, w, h); const d = sc.getImageData(0, 0, w, h).data;
+  busy = true; pend = true; if (!pose) { front = 1 - front; haveV = true; pend = false; } // in ricerca il video resta fluido
+  worker.postMessage({ d: d.buffer, w, h }, [d.buffer]);
+}
+function result(m) {
+  busy = false; if (pend) { front = 1 - front; pend = false; } R.ms = m.ms;
+  if (!m.c) { if (now - seen > .4) pose = null; return; }
+  const kx = W / m.w, ky = Hh / m.h, c = m.c.map(([x, y]) => [x * kx, y * ky]);
+  if (pose) { const d = c.reduce((a, p, i) => a + Math.hypot(p[0] - pose[i][0], p[1] - pose[i][1]), 0) / 4, a = clamp(.3 + d / (W * .012), 0, 1); pose = pose.map((p, i) => [p[0] + (c[i][0] - p[0]) * a, p[1] + (c[i][1] - p[1]) * a]); } else { pose = c; R.found ||= performance.now(); }
+  seen = now;
+}
+
+/* ---------- ciclo ---------- */
+const R = window.__ar = { S, get pose() { return pose; }, get mix() { return mixK; }, frames: 0 };
+function resize() { const d = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth || innerWidth; Hh = cv.clientHeight || innerHeight; cv.width = Math.round(W * d); cv.height = Math.round(Hh * d); if (!video) focal = .95 * Math.max(W, Hh); pose = null; }
+let prev = 0, lastC;
+function frame(ms) {
+  requestAnimationFrame(frame); const dt = Math.min(.12, (ms - prev) / 1000 || 0); prev = ms; now += dt; R.frames++; if (cv.clientWidth !== W || cv.clientHeight !== Hh) resize(); grab();
+  gl.viewport(0, 0, cv.width, cv.height); gl.clearColor(.114, .31, .847, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND);
+  if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh); gl.useProgram(PV); gl.uniform2f(uZ, W / s / vw, Hh / s / vh); gl.bindTexture(gl.TEXTURE_2D, vt[front]); gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); gl.disableVertexAttribArray(2); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+  mixK = clamp(mixK + (pose ? dt / .4 : -dt / .5)); if (pose) lastC = pose; const F = floatPose(now), e = ease(mixK), c = mixK && lastC ? F.map((p, i) => [p[0] + (lastC[i][0] - p[0]) * e, p[1] + (lastC[i][1] - p[1]) * e]) : F; R.view = c;
+  gl.useProgram(PS); gl.uniformMatrix4fv(uM, false, R.M = matrix(c)); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 36, 0); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 36, 12); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 36, 20); scene(dt);
+}
+addEventListener('pointerdown', (e) => {
+  camera(); const first = !voice; if (first) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} voice = true; }
+  if (!R.M || !S.hero) return; const p = S.hero.map(([x, y]) => { const m = R.M, X = x / 1000, Y = y / 1000, Z = .34, w = m[3] * X + m[7] * Y + m[11] * Z + m[15]; return [((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / w + 1) / 2 * W, (1 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / w) / 2 * Hh]; });
+  const hit = e.clientX > Math.min(p[0][0], p[1][0]) && e.clientX < Math.max(p[0][0], p[1][0]) && e.clientY > Math.min(p[0][1], p[1][1]) && e.clientY < Math.max(p[0][1], p[1][1]);
+  if (first) { S.jump = S.t; S.line = 0; say(LINES[0]); } else if (hit) { S.jump = S.t; pop(300, 1100, .3); say(TICKLE); }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) { try { speechSynthesis.cancel(); } catch {} stream?.getTracks().forEach((x) => x.stop()); stream = video = null; haveV = busy = false; pose = null; lastT = -1; } else camera(); });
+
+camera();   // la richiesta parte subito, senza pulsante
+document.fonts?.load('84px Lilita').catch(() => {});
+img('atlas.webp').then((i) => { tex = texture(i, true); resize(); R.start = performance.now(); requestAnimationFrame(frame); });
+img('target.webp').then((i) => {
+  const c = document.createElement('canvas'), w = c.width = i.naturalWidth, h = c.height = i.naturalHeight, x = c.getContext('2d'); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, w, h).data, src = document.getElementById('trk').textContent + `
+const grey=(d,n)=>{const g=new Uint8Array(n);for(let i=0,p=0;i<n;i++,p+=4)g[i]=(d[p]*77+d[p+1]*150+d[p+2]*29)>>8;return g};let T;
+onmessage=(e)=>{const m=e.data,d=new Uint8ClampedArray(m.d);if(!T){T=makeTracker(grey(d,m.w*m.h),m.w,m.h,m.mask);postMessage({ready:1});return}const t=performance.now(),r=T.process(grey(d,m.w*m.h),m.w,m.h);postMessage({c:r.H&&T.corners(r.H),w:m.w,h:m.h,ms:performance.now()-t})};`;
+  worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); worker.onmessage = (e) => { if (e.data.ready) ready = true; else result(e.data); }; worker.postMessage({ d: d.buffer, w, h, mask: TRACK_MASK }, [d.buffer]);
+});
+</script></body></html>
