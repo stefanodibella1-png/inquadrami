@@ -1,6 +1,6 @@
 'use strict';
-const LINES = ['Ehi, ciao! Ero solo un disegno.', 'Poi mi hai inquadrato, e adesso ti parlo.', 'Toccami: ti faccio sentire la voce!'];
-const TICKLE = 'Ehi, mi fai il solletico!';
+const LINES = ['Ehi, ciao! Ero solo un disegno.', 'Poi mi hai inquadrato, e adesso ti parlo.', 'Schiaccia il limone: ti regalo un coupon!'];
+const TICKLE = 'Ehi, mi fai il solletico!', REGALO = 'Splash! Eccolo, è tuo!';
 const A = __ATLAS__, AW = __AW__, AH = __AH__, RATIO = 1.414;
 const TRACK_MASK = [0.46, 0.755, 0.83, 1.13];      // zona della maiolica: può contenere il codice, non si usa per l'aggancio
 const cv = document.getElementById('c'), gl = cv.getContext('webgl2', { antialias: true, alpha: false }) || cv.getContext('webgl', { antialias: true, alpha: false });
@@ -32,7 +32,7 @@ const PV = prog('attribute vec2 p;uniform vec2 z;varying vec2 v;void main(){v=ve
 const U = {}; for (const n of ['M', 's', 'm', 'r', 'H', 'L', 'O', 'Z', 'vid']) U[n] = gl.getUniformLocation(PS, n);
 const X3 = {}; for (const n of ['M', 'T', 'B', 'A', 'S', 'D', 'F', 'E', 'G', 'C', 's', 'm', 'r', 'H', 'L', 'O', 'Z', 'vid']) X3[n] = gl.getUniformLocation(P3, n);
 const uZ = gl.getUniformLocation(PV, 'z');
-const MAXQ = 160, V = new Float32Array(MAXQ * 52), vb = gl.createBuffer(), ib = gl.createBuffer(), fb = gl.createBuffer();
+const MAXQ = 220, V = new Float32Array(MAXQ * 52), vb = gl.createBuffer(), ib = gl.createBuffer(), fb = gl.createBuffer();
 gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); { const I = new Uint16Array(MAXQ * 6); for (let i = 0; i < MAXQ; i++) I.set([0, 1, 2, 0, 2, 3].map((k) => k + i * 4), i * 6); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, I, gl.STATIC_DRAW); }
 gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
 gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, V.byteLength, gl.DYNAMIC_DRAW);
@@ -203,27 +203,53 @@ function light() {
   const g = first ? 1 : .3; LM = LM.map((m, i) => m + (nl[(i % 3) * 3 + (i / 3 | 0)] - m) * g); LO = LO.map((m, i) => m + (no[i] - m) * g);
 }
 
+/* ---------- limone da schiacciare ---------- */
+const bt_ = document.getElementById('spremi'), card = document.getElementById('coupon'), B_ = { on: 0, p: 0, v: 0, giu: false, gocce: [], chiuso: true };
+function sblocca() { if (voice) return false; try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} voice = true; return true; }
+function splash() { const r = bt_.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * .45; for (let i = 0; i < 38; i++) { const a = i * 2.4, v = 240 + (i * 97 % 420); B_.gocce.push({ x, y, u: Math.cos(a) * v, w: -Math.abs(sin(a)) * v - 260, r: 8 + (i * 7) % 20, t: 0 }); } pop(520, 70, .28, 'sawtooth', .16); pop(900, 240, .22, 'sine', .2); navigator.vibrate?.(35); }
+bt_.addEventListener('pointerdown', (e) => { e.stopPropagation(); sblocca(); camera(); B_.giu = true; });
+for (const n of ['pointerup', 'pointercancel', 'pointerleave']) bt_.addEventListener(n, () => { B_.giu = false; });
+bt_.addEventListener('click', () => { if (!B_.chiuso) return; B_.chiuso = false; sblocca(); B_.v += 16; splash(); S.jump = S.t; S.line = LINES.length - 1; say(REGALO); bt_.classList.remove('on'); setTimeout(() => { card.hidden = false; document.getElementById('copia').textContent = 'Copia il codice'; document.getElementById('chiudi').focus({ preventScroll: true }); pop(500, 1300, .3); }, 650); });
+card.addEventListener('pointerdown', (e) => e.stopPropagation());
+document.getElementById('copia').onclick = async (e) => { const c = document.getElementById('codice').textContent; try { await navigator.clipboard.writeText(c); e.target.textContent = 'Codice copiato'; } catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('codice')); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = 'Codice selezionato'; } };
+const chiudi = () => { card.hidden = true; B_.chiuso = true; }; document.getElementById('chiudi').onclick = chiudi; addEventListener('keydown', (e) => { if (e.key === 'Escape' && !card.hidden) chiudi(); });
+function bottone(dt) {
+  if (S.t > 2.8 && B_.chiuso) bt_.classList.add('on'); const vis_ = bt_.classList.contains('on'); B_.on = clamp(B_.on + (vis_ ? dt / .5 : -dt / .25));
+  for (let k = 0; k < 4; k++) { const h = dt / 4; B_.v += ((B_.giu ? 1 : 0) - B_.p) * 420 * h - B_.v * 17 * h; B_.p = clamp(B_.p + B_.v * h, -.35, 1.15); }
+  if (!B_.on && !B_.gocce.length) return;
+  const r = bt_.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .42, I = [1, 0, 0, 0, 1, 0, 0, 0, 1], O2 = new Float32Array([2000 / W, 0, 0, 0, 0, -2000 / Hh, 0, 0, 0, 0, 0, 0, -1, 1, 0, 1]);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.activeTexture(gl.TEXTURE0); gl.disable(gl.DEPTH_TEST); in3 = false;
+  gl.useProgram(PS); bind2(); gl.uniformMatrix4fv(U.M, false, O2); gl.uniform1f(U.vid, 0); gl.uniformMatrix3fv(U.L, false, I); gl.uniform3f(U.O, 0, 0, 0); gl.uniform1i(U.s, 0); gl.uniform1i(U.m, 1); gl.uniform1i(U.r, 2);
+  const g = back(B_.on), D = r.width * .92 * g; if (B_.on) quad([cx - D * .6, cy + D * .3, D * 1.2, D * .38], UV.soft, 0, cx, cy, 0, 0, 0, 1, 1, null, 0, 0, 0, .5 * B_.on); flush(tex);
+  if (B_.on) { // stesso limone 3D della scena, fermo sullo schermo
+    const w = D / .1, x0 = cx - .064 * w, y0 = cy - .074 * w, M = matrix([[x0, y0], [x0 + w, y0], [x0 + w, y0 + w * RATIO], [x0, y0 + w * RATIO]]), k = M[15], n0 = Math.abs(k) * .15, f0 = Math.abs(k) * 4;
+    gl.useProgram(P3); gl.uniformMatrix4fv(X3.M, false, M); gl.uniform2f(X3.D, (f0 + n0) / (f0 - n0), -2 * f0 * n0 / (f0 - n0)); gl.uniform3fv(X3.E, occhio(M)); gl.uniform1f(X3.vid, 0); gl.uniformMatrix3fv(X3.L, false, I); gl.uniform3f(X3.O, 0, 0, 0); gl.uniform1i(X3.s, 0); gl.uniform1i(X3.m, 1); gl.uniform1i(X3.r, 2); gl.bindTexture(gl.TEXTURE_2D, tex); relief = 1; gruppo();
+    const p = B_.p, tremo = 1 + sin(now * 3.2) * .025; solido('lemon', posa({ px: 64, py: 74, rz: sin(now * 1.7) * .1 * (1 - p), ry: sin(now * 1.1) * .45 * (1 - p), rx: -.12, sx: tremo * (1 + .3 * p), sy: (1 - .45 * p) / tremo, sz: 1 + .2 * p, dy: 14 * p }), { back: true, vis: 0, out: 1, gloss: .28, vivo: .9, bordo: 12 }); flat2d();
+  }
+  B_.gocce = B_.gocce.filter((d) => (d.t += dt) < 1.4); for (const d of B_.gocce) { d.w += 1500 * dt; d.x += d.u * dt; d.y += d.w * dt; sprite('dot', d.x, d.y, 0, d.r * (1 - d.t / 1.6), 0, [1, .86, .25]); } flush(tex);
+}
+
 /* ---------- ciclo ---------- */
-const R = window.__ar = { S, get pose() { return pose; }, frames: 0 };
+const R = window.__ar = { S, B: B_, get pose() { return pose; }, frames: 0 };
 function resize() { const d = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth || innerWidth; Hh = cv.clientHeight || innerHeight; cv.width = Math.round(W * d); cv.height = Math.round(Hh * d); if (!video) focal = .95 * Math.max(W, Hh); pose = null; }
 let prev = 0, lastC;
 function frame(ms) {
   requestAnimationFrame(frame); const dt = Math.min(.12, (ms - prev) / 1000 || 0); prev = ms; now += dt; R.frames++; if (cv.clientWidth !== W || cv.clientHeight !== Hh) resize(); grab();
   gl.viewport(0, 0, cv.width, cv.height); R.err ? gl.clearColor(.114, .31, .847, 1) : gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh); gl.useProgram(PV); gl.uniform2f(uZ, W / s / vw, Hh / s / vh); gl.bindTexture(gl.TEXTURE_2D, vt[front]); gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); for (let i = 2; i < 5; i++) gl.disableVertexAttribArray(i); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-  if (pose) lastC = pose; const held = lastC && now - seen < .5; if (!held && !R.err) { S.lock = 0; lastC = null; return; }
+  if (pose) lastC = pose; const held = lastC && now - seen < .5; if (!held && !R.err) { S.lock = 0; lastC = null; if (S.t > 0) bottone(dt); return; }
   S.lock += dt; const c = held ? lastC : floatPose(now); R.view = c; light();
   R.M = matrix(c); let HV, ZV; if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh), h = homography(c); HV = [h[0] - W / 2 * h[6], h[3] - Hh / 2 * h[6], h[6], h[1] - W / 2 * h[7], h[4] - Hh / 2 * h[7], h[7], h[2] - W / 2, h[5] - Hh / 2, 1]; ZV = [1 / (s * vw), 1 / (s * vh)]; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, vt[front]); }
   const wc = R.M[3] * .5 + R.M[7] * .7 + R.M[15], n0 = wc * .15, f0 = wc * 4;
   for (const [p, u] of [[P3, X3], [PS, U]]) { gl.useProgram(p); gl.uniformMatrix4fv(u.M, false, R.M); gl.uniform1i(u.s, 0); gl.uniform1i(u.m, 1); gl.uniform1i(u.r, 2); gl.uniform1f(u.vid, haveV && held ? 1 : 0); gl.uniformMatrix3fv(u.L, false, LM); gl.uniform3fv(u.O, LO); if (HV) { gl.uniformMatrix3fv(u.H, false, HV); gl.uniform2fv(u.Z, ZV); } if (u.D) { gl.uniform2f(u.D, (f0 + n0) / (f0 - n0), -2 * f0 * n0 / (f0 - n0)); gl.uniform3fv(u.E, occhio(R.M)); } }
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, vis); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); in3 = false; bind2(); scene(dt);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, vis); gl.activeTexture(gl.TEXTURE0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); in3 = false; bind2(); scene(dt); bottone(dt);
 }
 // posizione di chi guarda, nello spazio dell'etichetta: serve ai riflessi
 function occhio(m) { const r = (a, b) => [m[a] , m[a + 4], m[a + 8], -m[a + 12]], A_ = [r(0), r(1), r(3)]; for (let c = 0; c < 3; c++) { let p = c; for (let k = c; k < 3; k++) if (Math.abs(A_[k][c]) > Math.abs(A_[p][c])) p = k; [A_[c], A_[p]] = [A_[p], A_[c]]; for (let k = 0; k < 3; k++) if (k !== c) { const f = A_[k][c] / A_[c][c]; for (let z = c; z < 4; z++) A_[k][z] -= f * A_[c][z]; } } return A_.map((q, i) => q[3] / q[i]); }
 function bind2() { gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); [[3, 0], [2, 12], [4, 20], [2, 36], [2, 44]].forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 52, o); });
 }
 addEventListener('pointerdown', (e) => {
-  camera(); const first = !voice; if (first) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} voice = true; }
+  camera(); const first = sblocca();
   if (!R.M || !S.hero) return; const p = S.hero.map(([x, y, Z]) => { const m = R.M, X = x / 1000, Y = y / 1000, w = m[3] * X + m[7] * Y + m[11] * Z + m[15]; return [((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / w + 1) / 2 * W, (1 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / w) / 2 * Hh]; });
   const hit = e.clientX > Math.min(p[0][0], p[1][0]) && e.clientX < Math.max(p[0][0], p[1][0]) && e.clientY > Math.min(p[0][1], p[1][1]) && e.clientY < Math.max(p[0][1], p[1][1]);
   if (first) { S.jump = S.t; S.line = 0; say(LINES[0]); } else if (hit) { S.jump = S.t; pop(300, 1100, .3); say(TICKLE); }
