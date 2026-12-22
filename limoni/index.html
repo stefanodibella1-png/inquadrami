@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Inquadrami</title><meta name="robots" content="noindex"><meta name="theme-color" content="#1d4fd8"><link rel="icon" href="../ar/img/lemon.webp"><link rel="stylesheet" href="../ar/app.css?v=2"></head>
+<body><div id="ar" data-mode="utente" data-lines="[&quot;Ehi, ciao! Ero solo un disegno.&quot;, &quot;Poi mi hai inquadrato, e adesso ti parlo.&quot;, &quot;Prova a toccarmi!&quot;]">
+<main id="intro">
+  <button id="go" type="button">Apri la fotocamera</button>
+  <p id="err" role="alert" hidden></p>
+  <button id="shot" type="button">Scatta una foto</button>
+  <input id="file" type="file" accept="image/*" capture="environment" hidden aria-label="Foto dell'etichetta">
+</main>
+<div id="stage" hidden><div id="view"></div>
+  <div id="hint"></div><div id="load"></div>
+  <button id="quit" type="button" hidden></button><button id="mute" type="button" hidden></button><button id="demo" type="button" hidden></button>
+  <button id="cta" type="button" hidden></button><section id="sheet" hidden><button id="close" type="button"></button></section>
+</div></div><script type="module" src="../ar/app.js?v=2"></script></body></html>

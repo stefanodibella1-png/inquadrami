@@ -38,3 +38,12 @@
 #view canvas.photo{object-fit:contain;background:#1a1230}
 #ar #shot{background:#fff;font-size:18px;width:100%}
 @media(min-width:860px) and (hover:hover){#ar #shot{width:auto}}
+/* versione utente: solo il pulsante, poi solo la fotocamera */
+#ar[data-mode=utente] :is(#hint,#load,.bar,#cta,#sheet){display:none!important}
+#ar[data-mode=utente] #intro{max-width:none;padding:24px;place-content:center;justify-items:center;gap:20px;text-align:center}
+#ar[data-mode=utente] #go{width:auto;border-radius:999px;padding:22px 34px;font-size:22px;box-shadow:0 14px 0 -4px #12307f;animation:gal 2.6s ease-in-out infinite}
+#ar[data-mode=utente] #err{max-width:22em}
+#ar[data-mode=utente] #shot{width:auto}
+#ar[data-mode=utente] #err[hidden]~#shot{display:none}
+@keyframes gal{50%{transform:translateY(-14px)}}
+@media(prefers-reduced-motion:reduce){#ar[data-mode=utente] #go{animation:none}}

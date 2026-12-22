@@ -1,8 +1,11 @@
 // Prototipo WebAR: MindAR riconosce il poster, three.js disegna la scena a strati.
 import * as THREE from './vendor/three.module.min.js';
 
+const BASE = new URL('.', import.meta.url).href;
+const PAGE = document.getElementById('ar').dataset;   // data-mode="utente": solo pulsante e fotocamera
+const USER = PAGE.mode === 'utente';
 const CONFIG = {
-  target: 'ar/target.mind',
+  target: BASE + 'target.mind',
   lines: [
     'Ehi, ciao! Ero solo un disegno.',
     'Poi mi hai inquadrato, e adesso ti parlo.',
@@ -11,6 +14,7 @@ const CONFIG = {
   ],
   tickle: 'Ehi, mi fai il solletico!',
 };
+if (PAGE.lines) CONFIG.lines = JSON.parse(PAGE.lines);
 // Riquadri degli strati nel poster (unità 1000 x 1414): x, y, larghezza, altezza
 const BOX = {"sky":[0,0,1000,1414],"sun":[160,-10,680,680],"etna":[60,340,880,570],"town":[30,560,940,350],"van":[170,740,760,460],"crate":[410,640,480,130],"wheel":[226,1074,132,132],"cactusL":[-30,760,280,330],"cactusR":[790,1050,280,330],"sign":[310,1170,580,210],"body":[70,1050,260,310],"eopen":[130,1130,140,110],"eclosed":[130,1130,140,110],"m0":[160,1230,80,60],"m1":[160,1230,80,60],"m2":[160,1230,80,60],"armL":[50,1210,70,100],"armR":[280,1210,70,100],"lemon":[0,0,128,128],"puff":[0,0,128,128]};
 const $ = (id) => document.getElementById(id);
@@ -53,7 +57,7 @@ const hush = () => { try { speechSynthesis.cancel(); } catch {} };
 async function buildScene() {
   const loader = new THREE.TextureLoader(), tex = {};
   await Promise.all(Object.keys(BOX).map(async (k) => {
-    const t = await loader.loadAsync(`ar/img/${k}.webp`);
+    const t = await loader.loadAsync(`${BASE}img/${k}.webp`);
     t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; tex[k] = t;
   }));
   const root = new THREE.Group(); root.matrixAutoUpdate = false; root.visible = false;
@@ -151,7 +155,7 @@ async function buildScene() {
     armR.rotation.z = up ? (talk ? 1.9 + Math.sin(t * 9) * 0.35 * a : 0.25 + Math.sin(t * 2) * 0.1) : 0; armL.rotation.z = up ? -0.25 - Math.sin(t * 2.6) * 0.15 * a : 0;
     // battute
     if (t > S.until) {
-      if (S.line + 1 < CONFIG.lines.length) { say(CONFIG.lines[++S.line]); if (S.line === CONFIG.lines.length - 1) $('cta').hidden = !$('sheet').hidden; }
+      if (S.line + 1 < CONFIG.lines.length) { say(CONFIG.lines[++S.line]); if (S.line === CONFIG.lines.length - 1) $('cta').hidden = USER || !$('sheet').hidden; }
       else S.talking = false;
     }
     const bs = S.talking ? back((t - S.say) / 0.3) : Math.max(0, bubble.scale.x - dt * 5);
@@ -167,7 +171,7 @@ async function buildScene() {
 const nextTick = (ms) => new Promise((r) => setTimeout(r, ms));
 async function open(mode, file) {
   const id = ++session, live = () => id === session;
-  $('err').hidden = true; unlockAudio();
+  $('err').hidden = true; if (!USER || navigator.userActivation?.isActive !== false) unlockAudio();
   $('intro').hidden = true; $('stage').hidden = false; $('load').hidden = false; $('hint').classList.remove('on');
   $('cta').hidden = true; $('sheet').hidden = true;
   const view = $('view'); view.replaceChildren();
@@ -257,7 +261,7 @@ async function open(mode, file) {
       NotFoundError: 'Non trovo una fotocamera su questo dispositivo. Apri la pagina dal telefono.',
       NotReadableError: 'La fotocamera è occupata da un\'altra app. Chiudila e riprova.',
       NoCamera: 'Questo browser non dà accesso alla fotocamera. Apri la pagina in Chrome o Safari.',
-    }[e?.name] || 'Non sono riuscito ad avviare la scena. Controlla la connessione e riprova.') + ` (${e?.name || 'errore'})`);
+    }[e?.name] || 'Non sono riuscito ad avviare la scena. Controlla la connessione e riprova.') + (USER ? '' : ` (${e?.name || 'errore'})`));
   }
 }
 function fail(text) { const b = $('err'); b.textContent = text; b.hidden = false; b.scrollIntoView({ block: 'nearest' }); }
@@ -277,4 +281,10 @@ $('mute').onclick = () => { muted = !muted; if (muted) hush(); $('mute').textCon
 $('cta').onclick = () => { $('cta').hidden = true; $('sheet').hidden = false; stage?.scene?.party(); };
 $('close').onclick = () => { $('sheet').hidden = true; $('cta').hidden = false; };
 document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
-if (matchMedia('(pointer:coarse)').matches) setTimeout(() => { loadEngine().catch(() => {}); fetch(CONFIG.target).catch(() => {}); }, 300);
+// Audio: se la scena parte da sola, si sblocca al primo tocco
+addEventListener('pointerdown', () => { if (USER && !ac) unlockAudio(); });
+if (USER) {
+  loadEngine().catch(() => {}); fetch(CONFIG.target).catch(() => {}); for (const k in BOX) new Image().src = `${BASE}img/${k}.webp`;
+  // permesso già dato in una visita precedente: la fotocamera si apre senza pulsante
+  navigator.permissions?.query({ name: 'camera' }).then((p) => { if (p.state === 'granted' && !stage) open('ar'); }).catch(() => {});
+} else if (matchMedia('(pointer:coarse)').matches) setTimeout(() => { loadEngine().catch(() => {}); fetch(CONFIG.target).catch(() => {}); }, 300);
