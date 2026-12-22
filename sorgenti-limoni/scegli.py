@@ -2,7 +2,7 @@ import subprocess,wave,warnings,numpy as np,difflib,re,shutil; warnings.filterwa
 from piper import PiperVoice,SynthesisConfig
 from faster_whisper import WhisperModel
 v=PiperVoice.load('voci/it_IT-paola-medium.onnx'); m=WhisperModel('small',compute_type='int8')
-J={2:('schiaccia il limone ti regalo uno sconto',['Schiaccia il limone! Ti regalo uno sconto!','Schiaccia il limone, ti regalo uno sconto!','Schiàccia il limone. Ti regalo uno sconto!']),4:('splash eccolo è tuo',['Splash! Eccolo, è tuo!','Splashh! Eccolo, è tuo!','Splàsh. Eccolo, è tuo!'])}
+J={2:('schiaccia un limone ti regalo uno sconto',['Schiaccia un limone! Ti regalo uno sconto!','Schiaccia un limone, ti regalo uno sconto!'])}
 n=lambda s:re.sub(r'[^a-zàèéìòù ]','',s.lower()).strip()
 for i,(ref,V) in J.items():
     best=(-1,)
