@@ -1,5 +1,5 @@
 'use strict';
-const LINES = ['Ehi, ciao! Ero solo un disegno.', 'Poi mi hai inquadrato, e adesso ti parlo.', 'Schiaccia il limone: ti regalo un coupon!'];
+const LINES = ['Ehi, ciao! Ero solo un disegno.', 'Poi tu mi hai inquadrato, e adesso ti parlo!', 'Schiaccia il limone: ti regalo uno sconto!'];
 const TICKLE = 'Ehi, mi fai il solletico!', REGALO = 'Splash! Eccolo, è tuo!';
 const A = __ATLAS__, AW = __AW__, AH = __AH__, RATIO = 1.414;
 const TRACK_MASK = [0.46, 0.755, 0.83, 1.13];      // zona della maiolica: può contenere il codice, non si usa per l'aggancio
@@ -79,14 +79,17 @@ const ombra = (x, y, w, h, a) => quad([x - w / 2, y - h / 2, w, h], UV.soft, .00
 /* ---------- audio ---------- */
 let ac, voice = false;
 const pop = (f, to, d = .18, t = 'triangle', v = .18) => { if (!voice || !ac) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime; o.type = t; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(to, n + d); g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(.001, n + d); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d); };
-const speak = (s) => { if (!voice || !window.speechSynthesis) return; try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'it-IT'; u.pitch = 1.5; u.rate = 1.05; const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v; speechSynthesis.speak(u); } catch {} };
+const FRASI = [...LINES, TICKLE, REGALO], clip = [], raw = FRASI.map((_, i) => fetch('v' + i + '.mp3').then((r) => r.arrayBuffer()).catch(() => null)); let nodo;
+const zitto = () => { try { nodo?.stop(); } catch {} nodo = null; };
+async function carica() { for (let i = 0; i < raw.length; i++) { const b = await raw[i]; if (b && !clip[i]) try { clip[i] = await new Promise((ok, no) => ac.decodeAudioData(b.slice(0), ok, no)); } catch {} } }
+function speak(f) { zitto(); const c = clip[FRASI.indexOf(f)]; if (!voice || !ac || !c) return; nodo = ac.createBufferSource(); nodo.buffer = c; nodo.connect(ac.destination); nodo.start(); }
 
 /* ---------- scena ---------- */
-const S = { t: 0, line: -1, until: 2.1, say: 0, lock: 0, talking: false, jump: -9, bub: 0 }, bc = document.createElement('canvas'); bc.width = 1024; bc.height = 440; let bt;
+const S = { t: 0, line: -1, until: .95, say: 0, lock: 0, talking: false, jump: -9, bub: 0 }, bc = document.createElement('canvas'); bc.width = 1024; bc.height = 440; let bt;
 function say(s) {
   const c = bc.getContext('2d'); c.clearRect(0, 0, 1024, 440); c.lineWidth = 12; c.lineJoin = 'round'; c.strokeStyle = '#1a1230'; c.fillStyle = '#fff'; c.beginPath(); c.roundRect ? c.roundRect(12, 12, 1000, 320, 60) : c.rect(12, 12, 1000, 320); c.fill(); c.stroke(); c.beginPath(); c.moveTo(150, 326); c.lineTo(120, 424); c.lineTo(260, 326); c.fill(); c.stroke(); c.fillRect(156, 312, 98, 20);
   c.fillStyle = '#1a1230'; c.font = '84px Lilita, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; const R = ['']; for (const w of s.split(' ')) { const t = (R[R.length - 1] + ' ' + w).trim(); if (c.measureText(t).width > 900) R.push(w); else R[R.length - 1] = t; } R.forEach((r, i) => c.fillText(r, 512, 176 + (i - (R.length - 1) / 2) * 92));
-  gl.deleteTexture(bt); bt = texture(bc, true); speak(s); S.say = S.t; S.talking = true; S.until = S.t + 1 + s.length * .07; pop(420, 760, .12);
+  gl.deleteTexture(bt); bt = texture(bc, true); speak(s); S.say = S.t; S.talking = true; S.until = S.t + .75 + (clip[FRASI.indexOf(s)]?.duration || s.length * .065); pop(420, 760, .12);
 }
 const COL = [[1, .81, .2], [.9, .22, .23], [.9, .22, .23]];
 const W0 = .5; // il limone apre gli occhi
@@ -157,7 +160,8 @@ async function camera() {
   try {
     const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
     if (document.hidden) { s.getTracks().forEach((x) => x.stop()); return; }
-    stream = s; video = document.createElement('video'); video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.srcObject = s; await video.play();
+    stream = s; video = document.createElement('video'); video.muted = true; video.playsInline = true; video.setAttribute('playsinline', ''); video.srcObject = s; await video.play(); ac?.resume().then(attiva).catch(() => {}); // iPhone: con la fotocamera accesa l'audio può partire da solo
+   
     try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {}
   } catch (e) { R.err = e.name; } finally { camTry = 0; }
 }
@@ -205,16 +209,20 @@ function light() {
 
 /* ---------- limone da schiacciare ---------- */
 const bt_ = document.getElementById('spremi'), card = document.getElementById('coupon'), B_ = { on: 0, p: 0, v: 0, giu: false, gocce: [], chiuso: true };
-function sblocca() { if (voice) return false; try { ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} voice = true; return true; }
+try { ac = new (window.AudioContext || window.webkitAudioContext)(); carica(); } catch {}
+const attiva = () => { if (voice || ac?.state !== 'running') return; voice = true; if (S.t > .95 && B_.chiuso) riparti(); }; if (ac) ac.onstatechange = attiva;
+function riparti() { S.jump = S.t; S.line = 0; say(LINES[0]); }
+function sblocca() { if (voice) return false; try { ac.resume(); const b = ac.createBufferSource(); b.buffer = ac.createBuffer(1, 1, 22050); b.connect(ac.destination); b.start(); } catch {} voice = true; return true; }
 function splash() { const r = bt_.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * .45; for (let i = 0; i < 38; i++) { const a = i * 2.4, v = 240 + (i * 97 % 420); B_.gocce.push({ x, y, u: Math.cos(a) * v, w: -Math.abs(sin(a)) * v - 260, r: 8 + (i * 7) % 20, t: 0 }); } pop(520, 70, .28, 'sawtooth', .16); pop(900, 240, .22, 'sine', .2); navigator.vibrate?.(35); }
 bt_.addEventListener('pointerdown', (e) => { e.stopPropagation(); sblocca(); camera(); B_.giu = true; });
 for (const n of ['pointerup', 'pointercancel', 'pointerleave']) bt_.addEventListener(n, () => { B_.giu = false; });
-bt_.addEventListener('click', () => { if (!B_.chiuso) return; B_.chiuso = false; sblocca(); B_.v += 16; splash(); S.jump = S.t; S.line = LINES.length - 1; say(REGALO); bt_.classList.remove('on'); setTimeout(() => { card.hidden = false; document.getElementById('copia').textContent = 'Copia il codice'; document.getElementById('chiudi').focus({ preventScroll: true }); pop(500, 1300, .3); }, 650); });
+bt_.addEventListener('click', () => { sblocca(); if (!S.t) { B_.v += 16; splash(); B_.svegliato = true; return; } if (!B_.chiuso || S.t < 2.6) return; B_.chiuso = false; sblocca(); B_.v += 16; splash(); S.jump = S.t; S.line = LINES.length - 1; say(REGALO); bt_.classList.remove('on'); setTimeout(() => { card.hidden = false; document.getElementById('copia').textContent = 'Copia il codice'; document.getElementById('chiudi').focus({ preventScroll: true }); pop(500, 1300, .3); }, 650); });
 card.addEventListener('pointerdown', (e) => e.stopPropagation());
 document.getElementById('copia').onclick = async (e) => { const c = document.getElementById('codice').textContent; try { await navigator.clipboard.writeText(c); e.target.textContent = 'Codice copiato'; } catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('codice')); getSelection().removeAllRanges(); getSelection().addRange(r); e.target.textContent = 'Codice selezionato'; } };
 const chiudi = () => { card.hidden = true; B_.chiuso = true; }; document.getElementById('chiudi').onclick = chiudi; addEventListener('keydown', (e) => { if (e.key === 'Escape' && !card.hidden) chiudi(); });
 function bottone(dt) {
-  if (S.t > 2.8 && B_.chiuso) bt_.classList.add('on'); const vis_ = bt_.classList.contains('on'); B_.on = clamp(B_.on + (vis_ ? dt / .5 : -dt / .25));
+  // 1) attesa: un tocco qui accende la voce; se l'audio è già libero non serve   2) dopo le prime battute: coupon
+  const attesa = !S.t && !voice && !B_.svegliato; bt_.classList.toggle('centro', !S.t); bt_.classList.toggle('on', attesa || (S.t > 2.8 && B_.chiuso)); const vis_ = bt_.classList.contains('on'); B_.on = clamp(B_.on + (vis_ ? dt / .5 : -dt / .25));
   for (let k = 0; k < 4; k++) { const h = dt / 4; B_.v += ((B_.giu ? 1 : 0) - B_.p) * 420 * h - B_.v * 17 * h; B_.p = clamp(B_.p + B_.v * h, -.35, 1.15); }
   if (!B_.on && !B_.gocce.length) return;
   const r = bt_.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height * .42, I = [1, 0, 0, 0, 1, 0, 0, 0, 1], O2 = new Float32Array([2000 / W, 0, 0, 0, 0, -2000 / Hh, 0, 0, 0, 0, 0, 0, -1, 1, 0, 1]);
@@ -226,6 +234,9 @@ function bottone(dt) {
     gl.useProgram(P3); gl.uniformMatrix4fv(X3.M, false, M); gl.uniform2f(X3.D, (f0 + n0) / (f0 - n0), -2 * f0 * n0 / (f0 - n0)); gl.uniform3fv(X3.E, occhio(M)); gl.uniform1f(X3.vid, 0); gl.uniformMatrix3fv(X3.L, false, I); gl.uniform3f(X3.O, 0, 0, 0); gl.uniform1i(X3.s, 0); gl.uniform1i(X3.m, 1); gl.uniform1i(X3.r, 2); gl.bindTexture(gl.TEXTURE_2D, tex); relief = 1; gruppo();
     const p = B_.p, tremo = 1 + sin(now * 3.2) * .025; solido('lemon', posa({ px: 64, py: 74, rz: sin(now * 1.7) * .1 * (1 - p), ry: sin(now * 1.1) * .45 * (1 - p), rx: -.12, sx: tremo * (1 + .3 * p), sy: (1 - .45 * p) / tremo, sz: 1 + .2 * p, dy: 14 * p }), { back: true, vis: 0, out: 1, gloss: .28, vivo: .9, bordo: 12 }); flat2d();
   }
+  // la scritta è stampata sul limone
+  if (B_.on > .05) { const t = S.t ? 'Schiacciami!' : 'Toccami!'; if (B_.txt !== t || (!B_.f && document.fonts?.check('84px Lilita'))) { B_.f = document.fonts?.check('84px Lilita'); B_.txt = t; const c = document.createElement('canvas'); c.width = 640; c.height = 180; const x = c.getContext('2d'); x.font = '100px Lilita, Impact, sans-serif'; const w = x.measureText(t).width + 76; x.fillStyle = '#fff'; x.strokeStyle = '#1a1230'; x.lineWidth = 14; x.beginPath(); x.roundRect ? x.roundRect(320 - w / 2, 18, w, 144, 72) : x.rect(320 - w / 2, 18, w, 144); x.fill(); x.stroke(); x.fillStyle = '#1a1230'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 320, 94); gl.deleteTexture(B_.tx); B_.tx = texture(c, true); }
+    const h = D * 1.42, y = cy + D * (.2 + .06 * B_.p); quad([cx - h / 2, y - h * .14, h, h * .28125], [0, 0, 1, 1], 0, cx, y, 0, 0, sin(now * 2) * .02, 1 + .04 * sin(now * 3.2), 1, null); flush(B_.tx); }
   B_.gocce = B_.gocce.filter((d) => (d.t += dt) < 1.4); for (const d of B_.gocce) { d.w += 1500 * dt; d.x += d.u * dt; d.y += d.w * dt; sprite('dot', d.x, d.y, 0, d.r * (1 - d.t / 1.6), 0, [1, .86, .25]); } flush(tex);
 }
 
@@ -237,7 +248,7 @@ function frame(ms) {
   requestAnimationFrame(frame); const dt = Math.min(.12, (ms - prev) / 1000 || 0); prev = ms; now += dt; R.frames++; if (cv.clientWidth !== W || cv.clientHeight !== Hh) resize(); grab();
   gl.viewport(0, 0, cv.width, cv.height); R.err ? gl.clearColor(.114, .31, .847, 1) : gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh); gl.useProgram(PV); gl.uniform2f(uZ, W / s / vw, Hh / s / vh); gl.bindTexture(gl.TEXTURE_2D, vt[front]); gl.bindBuffer(gl.ARRAY_BUFFER, fb); gl.enableVertexAttribArray(0); gl.disableVertexAttribArray(1); for (let i = 2; i < 5; i++) gl.disableVertexAttribArray(i); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
-  if (pose) lastC = pose; const held = lastC && now - seen < .5; if (!held && !R.err) { S.lock = 0; lastC = null; if (S.t > 0) bottone(dt); return; }
+  if (pose) lastC = pose; const held = lastC && now - seen < .5; if (!held && !R.err) { S.lock = 0; lastC = null; bottone(dt); return; }
   S.lock += dt; const c = held ? lastC : floatPose(now); R.view = c; light();
   R.M = matrix(c); let HV, ZV; if (haveV) { const vw = video.videoWidth, vh = video.videoHeight, s = Math.max(W / vw, Hh / vh), h = homography(c); HV = [h[0] - W / 2 * h[6], h[3] - Hh / 2 * h[6], h[6], h[1] - W / 2 * h[7], h[4] - Hh / 2 * h[7], h[7], h[2] - W / 2, h[5] - Hh / 2, 1]; ZV = [1 / (s * vw), 1 / (s * vh)]; gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, vt[front]); }
   const wc = R.M[3] * .5 + R.M[7] * .7 + R.M[15], n0 = wc * .15, f0 = wc * 4;
@@ -252,9 +263,9 @@ addEventListener('pointerdown', (e) => {
   camera(); const first = sblocca();
   if (!R.M || !S.hero) return; const p = S.hero.map(([x, y, Z]) => { const m = R.M, X = x / 1000, Y = y / 1000, w = m[3] * X + m[7] * Y + m[11] * Z + m[15]; return [((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / w + 1) / 2 * W, (1 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / w) / 2 * Hh]; });
   const hit = e.clientX > Math.min(p[0][0], p[1][0]) && e.clientX < Math.max(p[0][0], p[1][0]) && e.clientY > Math.min(p[0][1], p[1][1]) && e.clientY < Math.max(p[0][1], p[1][1]);
-  if (first) { S.jump = S.t; S.line = 0; say(LINES[0]); } else if (hit) { S.jump = S.t; pop(300, 1100, .3); say(TICKLE); }
+  if (first) { if (S.t > .95) riparti(); } else if (hit) { S.jump = S.t; pop(300, 1100, .3); say(TICKLE); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { try { speechSynthesis.cancel(); } catch {} stream?.getTracks().forEach((x) => x.stop()); stream = video = null; haveV = busy = false; pose = null; lastT = -1; } else camera(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { zitto(); stream?.getTracks().forEach((x) => x.stop()); stream = video = null; haveV = busy = false; pose = null; lastT = -1; } else camera(); });
 
 camera();   // la richiesta parte subito, senza pulsante
 document.fonts?.load('84px Lilita').catch(() => {});
