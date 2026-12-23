@@ -12,3 +12,8 @@ Voce: Piper it_IT-paola-medium (dati CC0).
 - `don-saro/`: etichetta dimostrativa con volto fotografico inventato che parla, pensata per una bottiglia (riconoscimento su superficie curva o piana, scelto da solo).
 
 Volto: Realistic Vision 5.1 (CreativeML OpenRAIL-M). Animazione: LivePortrait (MIT), punti del viso MediaPipe (Apache 2.0). Voce: Kokoro im_nicola (Apache 2.0). Carattere: Abril Fatface (OFL).
+
+## Crea e Dedica
+- `crea/`: chi parla, cosa dice, dialogo fra due immagini, finestra, particelle, premio; prova con la fotocamera e pubblicazione. Le voci nascono nel browser (Kokoro, Apache 2.0; fonemi espeak-ng, GPL-3.0, caricati da CDN). Circa 92 MB la prima volta.
+- `dedica/?e=<nome>`: messaggio personale contenuto nel link (`#d=`), nessun server.
+- Demo negozio (marchio e persone inventati): `borsa/`, `scarpa/` (si parlano se inquadrate insieme), `vetrina/`, `assunta/`, `saro/`, `barone/`. I coupon sono esempi.
