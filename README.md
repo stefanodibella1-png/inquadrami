@@ -23,3 +23,7 @@ Volto: Realistic Vision 5.1 (CreativeML OpenRAIL-M). Animazione: LivePortrait (M
 - `proposta/#…`: pagina per il cliente con anteprima e approvazione via WhatsApp. I dati stanno nel link, nessun server.
 - `motore/musica/`: quattro brani originali, sintetizzati per questo progetto.
 - `studio/modelli/`: SlimSAM 77 uniform (Apache 2.0), copia locale per il ritaglio automatico.
+
+## Effetti speciali
+- `motore/fx.js` (si carica solo se la scena ha `fx`): `prodotto` (bottiglie, barattolo, lattina, scatola con l'etichetta del cliente), `acqua`, `rami`, `frammenti` (`torna` oppure `svela` con `nascosta.webp`). Riflessi e rifrazioni vengono dalla fotocamera, sul telefono.
+- Demo: `cenere/` (vino inventato) e `mattonelle/`.
