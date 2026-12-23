@@ -1,6 +1,6 @@
 // Worker: riconosce la figura toccata (modello SlimSAM, gira sul computer di chi usa lo Studio: l'immagine non viene inviata).
 import { SamModel, AutoProcessor, RawImage, Tensor, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.5';
-env.allowLocalModels = false; const id = 'Xenova/slimsam-77-uniform'; let m, p, inp, emb, rid = 0;
+env.allowLocalModels = true; env.localModelPath = new URL('modelli/', self.location.href).href; /* prima dal nostro sito, poi da Hugging Face */ const id = 'Xenova/slimsam-77-uniform'; let m, p, inp, emb, rid = 0;
 const pronto = (async () => { m = await SamModel.from_pretrained(id, { dtype: 'q8' }); p = await AutoProcessor.from_pretrained(id); postMessage({ k: 'modello' }); })().catch((e) => { postMessage({ k: 'errore', t: String(e.message || e) }); throw e; });
 let coda = Promise.resolve(); onmessage = (e) => { coda = coda.then(() => fai(e.data)).catch((x) => postMessage({ k: 'errore', n: e.data.n, t: String(x.message || x) })); };
 async function fai(d) {

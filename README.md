@@ -17,3 +17,9 @@ Volto: Realistic Vision 5.1 (CreativeML OpenRAIL-M). Animazione: LivePortrait (M
 - `crea/`: chi parla, cosa dice, dialogo fra due immagini, finestra, particelle, premio; prova con la fotocamera e pubblicazione. Le voci nascono nel browser (Kokoro, Apache 2.0; fonemi espeak-ng, GPL-3.0, caricati da CDN). Circa 92 MB la prima volta.
 - `dedica/?e=<nome>`: messaggio personale contenuto nel link (`#d=`), nessun server.
 - Demo negozio (marchio e persone inventati): `borsa/`, `scarpa/` (si parlano se inquadrate insieme), `vetrina/`, `assunta/`, `saro/`, `barone/`. I coupon sono esempi.
+
+## Strumenti professionali dello Studio
+- `studio/pro.js`: stili pronti, materiali (oro, argento, rame, cristallo), musica, voci create nel browser, logo, pulsanti di contatto, video verticale, proposta.
+- `proposta/#…`: pagina per il cliente con anteprima e approvazione via WhatsApp. I dati stanno nel link, nessun server.
+- `motore/musica/`: quattro brani originali, sintetizzati per questo progetto.
+- `studio/modelli/`: SlimSAM 77 uniform (Apache 2.0), copia locale per il ritaglio automatico.
