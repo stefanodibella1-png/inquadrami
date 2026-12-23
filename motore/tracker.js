@@ -1,5 +1,5 @@
 // Riconoscimento e inseguimento di un'immagine piana. Nessuna libreria. Gira in un worker.
-function makeTracker(ref, RW, RH, mask) {
+function makeTracker(ref, RW, RH, mask, CU = 0) { // CU: larghezza etichetta / raggio della bottiglia, 0 = piana
   // ---------- utilità ----------
   const rnd = (() => { let s = 12345; return () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
   function blur(src, w, h) {
@@ -65,6 +65,10 @@ function makeTracker(ref, RW, RH, mask) {
     const z = g[8]; return Math.abs(z) < 1e-9 ? null : g.map((v) => v / z);
   }
   const map = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w, w]; };
+  // etichetta su cilindro: x è la distanza lungo la carta; la posa H resta quella del piano che tocca la bottiglia al centro
+  const curvo = (x, y) => { const a = (x - .5) * CU; return [.5 + Math.sin(a) / CU, y, (Math.cos(a) - 1) / CU]; }, terza = (H, w, h) => { const f = .77 * Math.max(w, h), c = (i) => [(H[i] - w / 2 * H[6 + i]) / f, (H[3 + i] - h / 2 * H[6 + i]) / f, H[6 + i]], A = c(0), B = c(1), n = [A[1] * B[2] - A[2] * B[1], A[2] * B[0] - A[0] * B[2], A[0] * B[1] - A[1] * B[0]], m = Math.hypot(...n), l = -Math.sqrt(Math.hypot(...A) * Math.hypot(...B)) / m, [X, Y, Z] = n.map((v) => v * l); return [f * X + w / 2 * Z, f * Y + h / 2 * Z, Z]; };
+  let FW = 640, FH = 640; const mapC = (H, x, y) => { if (!CU) return map(H, x, y); const t = H.t ||= terza(H, FW, FH), [X, Y, Z] = curvo(x, y), w = H[6] * X + H[7] * Y + H[8] + Z * t[2]; return [(H[0] * X + H[1] * Y + H[2] + Z * t[0]) / w, (H[3] * X + H[4] * Y + H[5] + Z * t[1]) / w, w]; };
+  const spiana = (P, H) => { if (!CU) return P; return P.map((p) => { const [X, Y] = curvo(p[0], p[1]), a = mapC(H, p[0], p[1]), b = map(H, X, Y); return [X, Y, p[2] - a[0] + b[0], p[3] - a[1] + b[1]]; }); };
   const AR = RH / RW, CORN = [[0, 0], [1, 0], [1, AR], [0, AR]];
   function sane(H, w, h) {
     const c = CORN.map(([x, y]) => map(H, x, y)); if (c.some((p) => !(p[2] > .05))) return false;
@@ -76,7 +80,7 @@ function makeTracker(ref, RW, RH, mask) {
     return area / 2 > w * h * .015 && q(l(0, 1), l(2, 3)) < 2.2 && q(l(1, 2), l(3, 0)) < 2.2 && q(l(0, 1) * AR, l(1, 2)) < 2.6;
   }
   // ---------- preparazione del disegno ----------
-  const free = (x, y) => !mask || !(x > mask[0] && x < mask[2] && y > mask[1] && y < mask[3]);
+  const free = (x, y) => (!CU || Math.abs((x - .5) * CU) < 1.05) && (!mask || !(x > mask[0] && x < mask[2] && y > mask[1] && y < mask[3]));
   const LV = [], pos = [], des = [];
   for (let s = 1; RW * s > 90; s /= 1.26) {
     const w = Math.round(RW * s), h = Math.round(RH * s), d = blur(s === 1 ? ref : resize(ref, RW, RH, w, h), w, h); LV.push({ d, w, h });
@@ -100,15 +104,16 @@ function makeTracker(ref, RW, RH, mask) {
       if (k >= 0 && b1 < 72 && b1 < .86 * b2) M.push([RP[2 * k], RP[2 * k + 1], c[i][0] + .5, c[i][1] + .5, b1]);
     }
     if (M.length < 10) return null; M.sort((x, y) => x[4] - y[4]); if (M.length > 260) M.length = 260;
+    const M0 = CU ? M.map((m) => { const c = curvo(m[0], m[1]); return [c[0], c[1], m[2], m[3], m[4]]; }) : M, soglia = CU ? 70 : 20;
     let best = null, bn = 0; const top = Math.min(M.length, 110);
     for (let it = 0; it < 500; it++) {
-      const lim = Math.min(top, 14 + (it >> 1)), s = []; let g = 0; while (s.length < 4 && g++ < 30) { const m = M[(rnd() * lim) | 0]; if (s.every((q) => Math.hypot(q[0] - m[0], q[1] - m[1]) > .12 && Math.hypot(q[2] - m[2], q[3] - m[3]) > 8)) s.push(m); }
+      const lim = Math.min(top, 14 + (it >> 1)), s = []; let g = 0; while (s.length < 4 && g++ < 30) { const m = M0[(rnd() * lim) | 0]; if (s.every((q) => Math.hypot(q[0] - m[0], q[1] - m[1]) > (CU ? .07 : .12) && Math.hypot(q[2] - m[2], q[3] - m[3]) > 8)) s.push(m); }
       if (s.length < 4) continue; const H = solveH(s); if (!H || !sane(H, w, h)) continue;
-      let n = 0; for (const m of M) { const p = map(H, m[0], m[1]), dx = p[0] - m[2], dy = p[1] - m[3]; if (dx * dx + dy * dy < 20) n++; }
+      let n = 0; for (const m of M0) { const p = map(H, m[0], m[1]), dx = p[0] - m[2], dy = p[1] - m[3]; if (dx * dx + dy * dy < soglia) n++; }
       if (n > bn) { bn = n; best = H; if (n > 45 && n > M.length * .6) break; }
     }
     if (bn < 9) return null;
-    for (let k = 0; k < 3; k++) { const I = M.filter((m) => { const p = map(best, m[0], m[1]); return Math.hypot(p[0] - m[2], p[1] - m[3]) < 5; }), H = solveH(I); if (!H || !sane(H, w, h)) break; best = H; }
+    for (let k = 0; k < (CU ? 8 : 3); k++) { const I = M.filter((m) => { const p = mapC(best, m[0], m[1]); return Math.hypot(p[0] - m[2], p[1] - m[3]) < (CU ? 12 - k : 5); }), H = solveH(spiana(I, best)); if (!H || !sane(H, w, h)) break; best = H; }
     return best;
   }
   // ---------- inseguimento: confronto di tasselli ----------
@@ -116,7 +121,7 @@ function makeTracker(ref, RW, RH, mask) {
   function step(im, w, h, H, s, R, r, count, minC) { // s: scala fotogramma (1 o .5)
     const out = [], cs = [], N = (2 * r + 1) ** 2, st = Math.max(1, Math.floor(TP.length / count));
     for (let n = 0; n < TP.length; n += st) {
-      const [x, y] = TP[n], p = map(H, x, y), e = .01, px = map(H, x + e, y), py = map(H, x, y + e), a = (px[0] - p[0]) / e * s, b = (py[0] - p[0]) / e * s, c = (px[1] - p[1]) / e * s, d = (py[1] - p[1]) / e * s, det = a * d - b * c; if (!(det > 1)) continue;
+      const [x, y] = TP[n], p = mapC(H, x, y), e = .01, px = mapC(H, x + e, y), py = mapC(H, x, y + e), a = (px[0] - p[0]) / e * s, b = (py[0] - p[0]) / e * s, c = (px[1] - p[1]) / e * s, d = (py[1] - p[1]) / e * s, det = a * d - b * c; if (!(det > 1)) continue;
       const cx = p[0] * s - .5, cy = p[1] * s - .5, ix = Math.round(cx), iy = Math.round(cy), m = R + r + 1; if (ix < m || iy < m || ix >= w - m || iy >= h - m) continue;
       let li = 0, sz = Math.sqrt(det); while (li < LV.length - 1 && LV[li + 1].w > sz * .95) li++; const L = LV[li], q = L.w;
       let sum = 0, sq = 0, i = 0, ok = true;
@@ -135,9 +140,9 @@ function makeTracker(ref, RW, RH, mask) {
   }
   function robust(P, C, H0, t) {
     let H = H0; // prima: traslazione mediana, poi pesi robusti
-    const med = (a) => a.sort((x, y) => x - y)[a.length >> 1], D = P.map((p) => { const q = map(H, p[0], p[1]); return [p[2] - q[0], p[3] - q[1]]; }), mx = med(D.map((d) => d[0])), my = med(D.map((d) => d[1]));
+    const med = (a) => a.sort((x, y) => x - y)[a.length >> 1], D = P.map((p) => { const q = mapC(H, p[0], p[1]); return [p[2] - q[0], p[3] - q[1]]; }), mx = med(D.map((d) => d[0])), my = med(D.map((d) => d[1]));
     let W = D.map((d, i) => Math.hypot(d[0] - mx, d[1] - my) < 3 * t ? C[i] : 0), n = 0;
-    for (let k = 0; k < 5; k++) { const G = solveH(P, W); if (!G) return null; H = G; n = 0; const tt = t * (k < 2 ? 2 : 1); W = P.map((p, i) => { const q = map(H, p[0], p[1]), e = Math.hypot(p[2] - q[0], p[3] - q[1]) / tt; if (e < 1) { n++; return C[i] * (1 - e * e) ** 2; } return 0; }); }
+    for (let k = 0; k < 5; k++) { const G = solveH(spiana(P, H), W); if (!G) return null; H = G; n = 0; const tt = t * (k < 2 ? 2 : 1); W = P.map((p, i) => { const q = mapC(H, p[0], p[1]), e = Math.hypot(p[2] - q[0], p[3] - q[1]) / tt; if (e < 1) { n++; return C[i] * (1 - e * e) ** 2; } return 0; }); }
     return { H, n };
   }
   function track(im, w, h, H, wide) {
@@ -146,11 +151,11 @@ function makeTracker(ref, RW, RH, mask) {
     const b = step(im, w, h, A.H, 1, 3, 5, 130, .6); if (b.P.length < 12) return null;
     const B = robust(b.P, b.C, A.H, 2.5); if (!B || !spread(B, b.P) || B.n < 12 || B.n < b.tried * .14 || !sane(B.H, w, h)) return null; qual = B.n / b.tried; return B.H;
   }
-  function spread(B, P) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const p of P) { const q = map(B.H, p[0], p[1]); if (Math.hypot(q[0] - p[2], q[1] - p[3]) < 2.5) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } } return x1 - x0 > .4 && y1 - y0 > .36 * AR; }
+  function spread(B, P) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const p of P) { const q = mapC(B.H, p[0], p[1]); if (Math.hypot(q[0] - p[2], q[1] - p[3]) < 2.5) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } } return x1 - x0 > (CU ? .28 : .4) && y1 - y0 > .36 * AR; }
   let last = null, qual = 0;
   return {
     size: RN, points: TP.length,
-    process(im, w, h) { let old = null; if (last) { last = track(im, w, h, last); if (last && qual > .5) return { H: last, mode: 't', q: qual }; old = last; }
+    process(im, w, h) { FW = w; FH = h; let old = null; if (last) { last = track(im, w, h, last); if (last && qual > .5) return { H: last, mode: 't', q: qual }; old = last; }
       // aggancio debole o perso: si ricontrolla su tutta l'immagine
       const q0 = qual, H = detect(im, w, h), N = H && track(im, w, h, H, true); if (N && (!old || qual >= q0 * .9)) last = N; else if (old) { last = q0 > .3 ? old : null; } else last = null;
       return { H: last, mode: 'd', raw: !!H, q: qual }; },
