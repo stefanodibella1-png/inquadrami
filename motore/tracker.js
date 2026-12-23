@@ -118,10 +118,10 @@ function makeTracker(ref, RW, RH, mask, CU = 0) { // CU: larghezza etichetta / r
   }
   // ---------- inseguimento: confronto di tasselli ----------
   const T = new Float32Array(169);
-  function step(im, w, h, H, s, R, r, count, minC) { // s: scala fotogramma (1 o .5)
-    const out = [], cs = [], N = (2 * r + 1) ** 2, st = Math.max(1, Math.floor(TP.length / count));
-    for (let n = 0; n < TP.length; n += st) {
-      const [x, y] = TP[n], p = mapC(H, x, y), e = .01, px = mapC(H, x + e, y), py = mapC(H, x, y + e), a = (px[0] - p[0]) / e * s, b = (py[0] - p[0]) / e * s, c = (px[1] - p[1]) / e * s, d = (py[1] - p[1]) / e * s, det = a * d - b * c; if (!(det > 1)) continue;
+  function step(im, w, h, H, s, R, r, count, minC, TP_ = TP) { // s: scala fotogramma (1 o .5)
+    const out = [], cs = [], N = (2 * r + 1) ** 2, st = Math.max(1, Math.floor(TP_.length / count));
+    for (let n = 0; n < TP_.length; n += st) {
+      const [x, y] = TP_[n], p = mapC(H, x, y), e = .01, px = mapC(H, x + e, y), py = mapC(H, x, y + e), a = (px[0] - p[0]) / e * s, b = (py[0] - p[0]) / e * s, c = (px[1] - p[1]) / e * s, d = (py[1] - p[1]) / e * s, det = a * d - b * c; if (!(det > 1)) continue;
       const cx = p[0] * s - .5, cy = p[1] * s - .5, ix = Math.round(cx), iy = Math.round(cy), m = R + r + 1; if (ix < m || iy < m || ix >= w - m || iy >= h - m) continue;
       let li = 0, sz = Math.sqrt(det); while (li < LV.length - 1 && LV[li + 1].w > sz * .95) li++; const L = LV[li], q = L.w;
       let sum = 0, sq = 0, i = 0, ok = true;
@@ -136,7 +136,7 @@ function makeTracker(ref, RW, RH, mask, CU = 0) { // CU: larghezza etichetta / r
       if (Math.abs(bx) < R && Math.abs(by) < R) { const l = sc[o - 1], g = sc[o + 1], u = sc[o - S], v = sc[o + S]; fx = (l - g) / (2 * (l - 2 * bs + g) || 1); fy = (u - v) / (2 * (u - 2 * bs + v) || 1); fx = Math.max(-.5, Math.min(.5, fx)); fy = Math.max(-.5, Math.min(.5, fy)); }
       out.push([x, y, (ix + bx + fx + .5) / s, (iy + by + fy + .5) / s]); cs.push(bs);
     }
-    return { P: out, C: cs, tried: Math.ceil(TP.length / st) };
+    return { P: out, C: cs, tried: Math.ceil(TP_.length / st) };
   }
   function robust(P, C, H0, t) {
     let H = H0; // prima: traslazione mediana, poi pesi robusti
@@ -152,13 +152,18 @@ function makeTracker(ref, RW, RH, mask, CU = 0) { // CU: larghezza etichetta / r
     const B = robust(b.P, b.C, A.H, 2.5); if (!B || !spread(B, b.P) || B.n < 12 || B.n < b.tried * .14 || !sane(B.H, w, h)) return null; qual = B.n / b.tried; return B.H;
   }
   function spread(B, P) { let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const p of P) { const q = mapC(B.H, p[0], p[1]); if (Math.hypot(q[0] - p[2], q[1] - p[3]) < 2.5) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } } return x1 - x0 > (CU ? .28 : .4) && y1 - y0 > .36 * AR; }
-  let last = null, qual = 0;
+  // ---------- conferma: un punto per ogni casella, perché cornici e scritte comuni a più immagini non bastino ----------
+  const CP = []; { const n = 9, nr = Math.round(n * AR), C = corners(LV[0].d, LV[0].w, LV[0].h, 5, 14, 40, 10).map((p) => [(p[0] + .5) / RW, (p[1] + .5) / RW, p[2]]).filter((p) => free(p[0], p[1])), g = {}; for (const p of C) { const k = Math.min(nr - 1, p[1] / AR * nr | 0) * n + Math.min(n - 1, p[0] * n | 0); if (!g[k] || g[k][2] < p[2]) g[k] = p; } CP.push(...Object.values(g)); }
+  function simile(im, w, h, H) { let t = 0; for (const p of CP) { const q = mapC(H, p[0], p[1]); if (q[0] > 12 && q[1] > 12 && q[0] < w - 12 && q[1] < h - 12) t++; } const b = step(im, w, h, H, 1, 3, 5, 1e9, .5, CP); let n = 0; for (const p of b.P) { const q = mapC(H, p[0], p[1]); if (Math.hypot(q[0] - p[2], q[1] - p[3]) < 2.6) n++; } return t < 12 ? 1 : n / t; }
+  let last = null, qual = 0, sicuro = false, prove = 0, som = 0;
   return {
     size: RN, points: TP.length,
-    process(im, w, h) { FW = w; FH = h; let old = null; if (last) { last = track(im, w, h, last); if (last && qual > .5) return { H: last, mode: 't', q: qual }; old = last; }
+    process(im, w, h) { const r = this.passo(im, w, h); if (!r.H) { sicuro = false; prove = 0; som = 0; return r; }
+      if (!sicuro) { const v = simile(im, w, h, r.H); prove++; som += v; const m = som / prove; sicuro = v > .62 || (prove > 2 && m > .56) || (prove > 14 && m > .5); if (!sicuro && prove > 30) { last = null; prove = 0; som = 0; } } r.ok = sicuro; return r; },
+    passo(im, w, h) { FW = w; FH = h; let old = null; if (last) { last = track(im, w, h, last); if (last && qual > .5) return { H: last, mode: 't', q: qual }; old = last; }
       // aggancio debole o perso: si ricontrolla su tutta l'immagine
       const q0 = qual, H = detect(im, w, h), N = H && track(im, w, h, H, true); if (N && (!old || qual >= q0 * .9)) last = N; else if (old) { last = q0 > .3 ? old : null; } else last = null;
       return { H: last, mode: 'd', raw: !!H, q: qual }; },
-    reset() { last = null; }, corners: (H) => CORN.map(([x, y]) => map(H, x, y).slice(0, 2)),
+    reset() { last = null; sicuro = false; prove = 0; som = 0; }, corners: (H) => CORN.map(([x, y]) => map(H, x, y).slice(0, 2)),
   };
 }
